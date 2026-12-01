@@ -527,6 +527,21 @@ impl Store {
     }
 
     /// Open tasks whose (projected) occurrence falls on `date`.
+    /// Where each item usually sits in the day (median start of its recent blocks, minutes from midnight).
+    pub fn usual_starts(&self, before: NaiveDate) -> Result<std::collections::HashMap<i64, i64>> {
+        let from = (before - chrono::Duration::days(30)).to_string();
+        let db = self.db();
+        let mut st = db.prepare(
+            "SELECT task_id, start FROM schedule_blocks WHERE task_id IS NOT NULL AND status!='skipped' AND date>=?1 AND date<?2",
+        )?;
+        let mut by: std::collections::HashMap<i64, Vec<i64>> = std::collections::HashMap::new();
+        for r in st.query_map(params![from, before.to_string()], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
+            let (id, s) = r?;
+            if let Some(m) = to_min(&s) { by.entry(id).or_default().push(m); }
+        }
+        Ok(by.into_iter().map(|(id, mut v)| { v.sort(); (id, v[v.len() / 2]) }).collect())
+    }
+
     pub fn tasks_occurring_on(&self, date: NaiveDate) -> Result<Vec<Task>> {
         let iso = date.to_string();
         Ok(self

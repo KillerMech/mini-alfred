@@ -29,6 +29,12 @@ impl Llm {
     }
 
     pub async fn chat_n(&self, messages: &[Value], tools: Option<&Value>, json_mode: bool, temperature: f32, max_tokens: u32) -> Result<Value> {
+        self.chat_x(messages, tools, json_mode, temperature, max_tokens, true).await
+    }
+
+    /// `think: false` asks the model to skip its reasoning phase. Structured jobs (plans, emails,
+    /// weights) come out just as well and many times faster, and can't run out of budget mid-thought.
+    async fn chat_x(&self, messages: &[Value], tools: Option<&Value>, json_mode: bool, temperature: f32, max_tokens: u32, think: bool) -> Result<Value> {
         let mut body = json!({
             "model": self.cfg.model,
             "messages": messages,
@@ -40,6 +46,9 @@ impl Llm {
         }
         if json_mode {
             body["response_format"] = json!({"type": "json_object"});
+        }
+        if !think {
+            body["chat_template_kwargs"] = json!({"enable_thinking": false});
         }
         let _turn = self.gate.lock().await;
         let resp = self
@@ -68,7 +77,7 @@ impl Llm {
         let msgs = [json!({"role":"system","content":system}), json!({"role":"user","content":user})];
         let mut last = anyhow!("no attempt");
         for attempt in 0..2 {
-            let msg = self.chat_n(&msgs, None, true, if attempt == 0 { 0.6 } else { 0.3 }, max_tokens).await?;
+            let msg = self.chat_x(&msgs, None, true, if attempt == 0 { 0.6 } else { 0.3 }, max_tokens, false).await?;
             match parse_json(msg["content"].as_str().unwrap_or_default()) {
                 Ok(v) => return Ok(v),
                 Err(e) => {

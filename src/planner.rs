@@ -139,12 +139,14 @@ fn est(t: &Task, default: i64) -> i64 {
     t.estimate_min.unwrap_or(if t.kind == "habit" { 15 } else { default }).clamp(5, 480)
 }
 
-fn item_line(t: &Task, default: i64, overdue: bool) -> String {
+fn item_line(t: &Task, default: i64, overdue: bool, usual: &HashMap<i64, i64>) -> String {
     let mut s = format!("- task_id {}: {} (importance {:.2}, ~{} min", t.id, t.title, effective_weight(t), est(t, default));
     if let Some(a) = &t.area { s += &format!(", {a}"); }
     if t.priority == 1 { s += ", HIGH priority"; }
     s += match t.kind.as_str() { "habit" => ", habit", "todo" => ", to-do", _ => ", task" };
-    if let (true, Some(tm)) = (t.kind == "habit", &t.due_time) { s += &format!(", preferably around {tm}"); }
+    if t.kind == "habit" {
+        if let Some(m) = preferred_start(t, usual) { s += &format!(", usually around {}", fmt_min(m)); }
+    }
     if let Some(r) = t.remind_at.as_deref().and_then(|r| r.get(11..16)) { s += &format!(", reminder set for {r} so place it at or after then"); }
     if overdue { s += &format!(", OVERDUE since {}", t.due_date.as_deref().unwrap_or("?")); }
     if let Some(d) = &t.due_date { if !overdue { s += &format!(", {} {d}", if t.kind == "todo" { "deadline" } else { "due" }); } }
@@ -153,7 +155,20 @@ fn item_line(t: &Task, default: i64, overdue: bool) -> String {
 }
 
 /// Deterministic fallback when the model is unavailable or returns nothing usable.
-fn greedy(must: &[&Task], optional: &[&Task], free: &[Slot], default: i64) -> (Vec<NewBlock>, Vec<i64>) {
+/// When in the day an item belongs: its preferred time, where it usually sits, or common sense.
+fn preferred_start(t: &Task, usual: &HashMap<i64, i64>) -> Option<i64> {
+    if let Some(m) = t.due_time.as_deref().and_then(to_min) { return Some(m); }
+    if let Some(m) = usual.get(&t.id) { return Some(*m); }
+    let title = t.title.to_lowercase();
+    let has = |w: &[&str]| w.iter().any(|k| title.contains(k));
+    if has(&["dinner", "supper"]) { Some(17 * 60 + 30) }
+    else if has(&["dishes", "kitchen clean", "tidy up", "wind down", "bedtime", "lay out"]) { Some(19 * 60) }
+    else if has(&["breakfast"]) { Some(7 * 60) }
+    else if has(&["lunch"]) { Some(12 * 60) }
+    else { None }
+}
+
+fn greedy(must: &[&Task], optional: &[&Task], free: &[Slot], default: i64, usual: &HashMap<i64, i64>) -> (Vec<NewBlock>, Vec<i64>) {
     let mut slots: Vec<Slot> = free.to_vec();
     let mut out = vec![];
     // Lunch first if noon is open.
@@ -174,18 +189,25 @@ fn greedy(must: &[&Task], optional: &[&Task], free: &[Slot], default: i64) -> (V
         // Prefer the task's own area container (e.g. Business work in work hours), then general time.
         let mut order: Vec<usize> = (0..slots.len()).filter(|i| slots[*i].area.is_some() && slots[*i].area == t.area_id).collect();
         order.extend((0..slots.len()).filter(|i| slots[*i].area.is_none()));
-        for i in order {
-            let slot = &mut slots[i];
-            if slot.e - slot.s >= dur {
-                let kind = if t.kind == "habit" { "habit" } else { "task" };
-                out.push(NewBlock { start: slot.s, end: slot.s + dur, title: t.title.clone(), kind: kind.into(),
-                                    task_id: Some(t.id), anchor_id: None, notes: String::new() });
-                slot.s += dur + 5;
-                *used += dur;
-                return true;
-            }
-        }
-        false
+        // With a natural time of day, take the spot closest to it; otherwise the earliest that fits.
+        let pref = preferred_start(t, usual);
+        let best = order.into_iter()
+            .filter(|i| slots[*i].e - slots[*i].s >= dur)
+            .map(|i| {
+                let x = &slots[i];
+                let start = pref.map(|p| round_up5(p).clamp(x.s, x.e - dur)).unwrap_or(x.s);
+                (i, start, pref.map(|p| (start - p).abs()).unwrap_or(0))
+            })
+            .min_by_key(|(_, _, dist)| *dist);
+        let Some((i, start, _)) = best else { return false };
+        let x = slots[i].clone();
+        let kind = if t.kind == "habit" { "habit" } else { "task" };
+        out.push(NewBlock { start, end: start + dur, title: t.title.clone(), kind: kind.into(),
+                            task_id: Some(t.id), anchor_id: None, notes: String::new() });
+        let parts = [Slot { e: start, ..x.clone() }, Slot { s: start + dur + 5, ..x.clone() }];
+        slots.splice(i..=i, parts.into_iter().filter(|p| p.e - p.s >= 10));
+        *used += dur;
+        true
     };
     let mut sorted_must: Vec<&&Task> = must.iter().collect();
     sorted_must.sort_by(|a, b| effective_weight(b).total_cmp(&effective_weight(a)));
@@ -353,6 +375,7 @@ async fn plan_one(ctx: &Ctx<'_>, date: NaiveDate, opts: &PlanOptions, claimed: &
         None => store.blocks(&iso)?.into_iter().filter(|b| b.status != "planned").collect(),
     };
     let kept_tasks: HashSet<i64> = kept.iter().filter_map(|b| b.task_id).collect();
+    let usual = store.usual_starts(date)?;
     let occurring = store.tasks_occurring_on(date)?;
     for t in occurring.iter().filter(|t| time_of_day(t).is_some() && !kept_tasks.contains(&t.id)) {
         let s = time_of_day(t).unwrap();
@@ -441,7 +464,7 @@ async fn plan_one(ctx: &Ctx<'_>, date: NaiveDate, opts: &PlanOptions, claimed: &
             if v.is_empty() { "none".into() } else { v.join("; ") }
         };
         let lines = |v: &[Task]| if v.is_empty() { "(none)".to_string() } else {
-            v.iter().map(|t| item_line(t, cfg.default_estimate, overdue_ids.contains(&t.id))).collect::<Vec<_>>().join("\n")
+            v.iter().map(|t| item_line(t, cfg.default_estimate, overdue_ids.contains(&t.id), &usual)).collect::<Vec<_>>().join("\n")
         };
         let prompt = ASK
             .replace("{day}", &format!("{} {}", date.format("%A"), iso))
@@ -476,7 +499,7 @@ async fn plan_one(ctx: &Ctx<'_>, date: NaiveDate, opts: &PlanOptions, claimed: &
         if planned.is_empty() {
             let must_refs: Vec<&Task> = must.iter().collect();
             let opt_refs: Vec<&Task> = optional.iter().collect();
-            let (p, u) = greedy(&must_refs, &opt_refs, &free, cfg.default_estimate);
+            let (p, u) = greedy(&must_refs, &opt_refs, &free, cfg.default_estimate, &usual);
             planned = p;
             unplaced = u;
             if summary.is_empty() {
@@ -577,6 +600,24 @@ mod tests {
         let out = fit(vec![b(360, 420), b(400, 430), b(600, 660), b(1050, 1100)], &slots, &HashMap::new());
         let spans: Vec<(i64, i64)> = out.iter().map(|x| (x.start, x.end)).collect();
         assert_eq!(spans, vec![(360, 420), (420, 450), (1050, 1080)]);
+    }
+
+    #[test]
+    fn fallback_respects_time_of_day() {
+        // A free early morning must not attract dinner and dishes (the slot-filler used to take the first gap).
+        let st = Store::new(crate::db::open(std::path::Path::new(":memory:")).unwrap(), chrono_tz::America::New_York);
+        let add = |title: &str| st.add_task(&crate::store::TaskInput { title: Some(title.into()), recur: Some("daily".into()),
+                                                                      estimate_min: Some(30), ..Default::default() }).unwrap();
+        let (dinner, dishes, study) = (add("Cook dinner"), add("Do dishes"), add("Japanese study"));
+        let free: Vec<Slot> = [(330, 420), (840, 1035), (1065, 1320)].iter()
+            .map(|(s, e)| Slot { s: *s, e: *e, area: None, roomy: true }).collect();
+        let usual: HashMap<i64, i64> = [(study.id, 900)].into_iter().collect(); // study usually at 15:00
+        let (blocks, unplaced) = greedy(&[&dinner, &dishes, &study], &[], &free, 30, &usual);
+        assert!(unplaced.is_empty());
+        let at = |id: i64| blocks.iter().find(|b| b.task_id == Some(id)).unwrap().start;
+        assert!(at(dinner.id) >= 1050, "dinner at {}", fmt_min(at(dinner.id)));
+        assert!(at(dishes.id) >= 1110, "dishes at {}", fmt_min(at(dishes.id)));
+        assert_eq!(at(study.id), 900);
     }
 }
 
