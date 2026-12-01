@@ -1,0 +1,311 @@
+@import "tailwindcss";
+
+/* Self-hosted type — no CDN. Cormorant Garamond for titles, Source Serif 4 for reading. */
+@import "@fontsource/cormorant-garamond/latin-500.css";
+@import "@fontsource/cormorant-garamond/latin-600.css";
+@import "@fontsource/cormorant-garamond/latin-700.css";
+@import "@fontsource/cormorant-garamond/latin-600-italic.css";
+
+@font-face {
+  font-family: "Source Serif 4 Variable"; font-style: normal; font-display: swap; font-weight: 200 900;
+  src: url("@fontsource-variable/source-serif-4/files/source-serif-4-latin-opsz-normal.woff2") format("woff2-variations");
+}
+@font-face {
+  font-family: "Source Serif 4 Variable"; font-style: italic; font-display: swap; font-weight: 200 900;
+  src: url("@fontsource-variable/source-serif-4/files/source-serif-4-latin-opsz-italic.woff2") format("woff2-variations");
+}
+
+/* ------------------------------------------------------------------ tokens
+   A gentleman's study: parchment and cream by day, walnut and leather by night,
+   polished brass for anything that matters, book-cloth navy and bottle green as seconds. */
+:root {
+  --paper: #ece2cc;          /* aged paper */
+  --card: #faf5e9;           /* a fresh page */
+  --sunk: #f2e9d6;
+  --ink: #2a1c13;            /* iron-gall ink */
+  --ink-2: #4b3628;
+  --muted: #6c5644;
+  --line: #e2d4b8;
+  --line-2: #cbb48c;
+  --accent: #8a3b1e;         /* cognac leather */
+  --accent-ink: #2a1c13;     /* text on brass */
+  --accent-soft: #f2e0c9;
+  --violet: #2d4470;         /* navy book-cloth — Alfred's own hand */
+  --violet-soft: #e2e6ef;
+  --good: #2e6343;           /* bottle green */
+  --good-soft: #e0ebdf;
+  --bad: #922622;            /* oxblood */
+  --bad-soft: #f4dcd3;
+  --leather: #5a2a1c;        /* oxblood leather (sidebar, tab bar) */
+  --leather-2: #3f1c12;
+  --leather-ink: #f1e3c6;
+  --brass-1: #b08d57;
+  --brass-2: #d4af37;
+  --brass-3: #8c6a2f;
+  --brass: #a8823e;          /* single-colour brass for rings and icons */
+  --brass-grad: linear-gradient(135deg, #b08d57 0%, #d4af37 48%, #c49a45 62%, #8c6a2f 100%);
+  --brass-rule: linear-gradient(90deg, transparent, #b08d57 18%, #d4af37 50%, #b08d57 82%, transparent);
+  --shadow: 0 1px 1px rgba(60, 34, 16, .06), 0 6px 20px -10px rgba(60, 34, 16, .28);
+  --shadow-lg: 0 24px 60px -12px rgba(40, 20, 8, .45);
+  --heat-0: #e5d9bf;
+  --heat-1: #e5cd94;
+  --heat-2: #cfa65a;
+  --heat-3: #a5772f;
+  --heat-4: #6b461b;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #18110c;        /* dark walnut */
+    --card: #271a12;         /* aged leather */
+    --sunk: #1f150e;
+    --ink: #f0e4cb;
+    --ink-2: #d9c6a3;
+    --muted: #ab9776;
+    --line: #3a2a1d;
+    --line-2: #55402b;
+    --accent: #dba65c;
+    --accent-ink: #21150c;
+    --accent-soft: #3b2815;
+    --violet: #a3b6dd;
+    --violet-soft: #1f2639;
+    --good: #8cc39c;
+    --good-soft: #1b2c21;
+    --bad: #ea8a7a;
+    --bad-soft: #3b1d18;
+    --leather: #3a1a12;
+    --leather-2: #22100a;
+    --leather-ink: #ecdcbc;
+    --brass: #c9a25a;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px -10px rgba(0, 0, 0, .6);
+    --shadow-lg: 0 24px 60px -12px rgba(0, 0, 0, .8);
+    --heat-0: #31231a;
+    --heat-1: #523818;
+    --heat-2: #80591f;
+    --heat-3: #b2852f;
+    --heat-4: #e2b85c;
+    color-scheme: dark;
+  }
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-card: var(--card);
+  --color-sunk: var(--sunk);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-line-2: var(--line-2);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-violet: var(--violet);
+  --color-violet-soft: var(--violet-soft);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-brass: var(--brass);
+  --color-leather: var(--leather);
+  --color-leather-ink: var(--leather-ink);
+  --font-serif: "Cormorant Garamond", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --font-sans: "Source Serif 4 Variable", "Iowan Old Style", Charter, Georgia, serif;
+  --shadow-soft: var(--shadow);
+  --shadow-lift: var(--shadow-lg);
+}
+
+/* ------------------------------------------------------------------ base */
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background-color: var(--paper);
+  /* Paper grain (fractal noise) plus a faint lamplit vignette. */
+  background-image:
+    radial-gradient(ellipse at 50% -10%, color-mix(in oklab, var(--card) 55%, transparent), transparent 60%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .22 0 0 0 0 .1 0 0 0 .7 -.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-attachment: fixed;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+/* Cormorant has a small x-height; normalise it so headings keep their intended size. */
+h1, h2, h3, .font-serif { font-family: var(--font-serif); font-size-adjust: ex-height .5; font-variant-numeric: lining-nums; }
+h1, h2, h3 { font-weight: 600; letter-spacing: .003em; }
+/* Spine labels stay in the reading face even when used as headings. */
+h1.label, h2.label, h3.label { font-family: var(--font-sans); font-size-adjust: none; font-weight: 600; letter-spacing: .12em; }
+h1 { text-shadow: 0 1px 0 color-mix(in oklab, var(--card) 70%, transparent); } /* debossed into the page */
+@media (prefers-color-scheme: dark) { h1 { text-shadow: 0 -1px 0 rgba(0, 0, 0, .55); } }
+::selection { background: color-mix(in oklab, var(--brass-2) 35%, transparent); }
+:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; border-radius: 6px; box-shadow: 0 0 0 4px color-mix(in oklab, var(--brass-2) 22%, transparent); }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+
+/* ------------------------------------------------------------------ components */
+@layer components {
+  /* Cards are book boards: tight corners, a fine inner rule like a gilt frame. */
+  .card {
+    background: var(--card);
+    border-radius: 8px 8px 8px 8px;
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--card) 60%, transparent), inset 0 0 0 4px var(--card), inset 0 0 0 5px color-mix(in oklab, var(--brass-1) 16%, transparent), var(--shadow);
+    border: 1px solid var(--line-2);
+    border-color: color-mix(in oklab, var(--line-2) 75%, transparent);
+  }
+  /* Small caps, spaced like titles on a book spine. */
+  .label {
+    font-family: var(--font-sans);
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    font-variant-caps: all-small-caps;
+    font-size: 15px;
+    letter-spacing: .12em;
+    color: var(--muted);
+  }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
+    min-height: 40px; padding: 0 1rem; border-radius: 8px;
+    font-weight: 600; font-size: 14px; font-family: var(--font-sans);
+    border: 1px solid var(--line-2); background: var(--card); color: var(--ink);
+    transition: background .15s, border-color .15s, transform .1s, opacity .15s, filter .15s;
+    white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) { background: var(--sunk); border-color: var(--brass-1); }
+  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn:disabled { opacity: .5; }
+  /* Polished brass. */
+  .btn-primary {
+    background: var(--brass-grad); color: #24170c; border-color: #8c6a2f;
+    box-shadow: inset 0 1px 0 rgba(255, 245, 210, .55), inset 0 -1px 0 rgba(90, 60, 20, .35), 0 1px 2px rgba(60, 35, 10, .3);
+    text-shadow: 0 1px 0 rgba(255, 240, 200, .35);
+  }
+  .btn-primary:hover:not(:disabled) { background: var(--brass-grad); filter: brightness(1.06) saturate(1.05); border-color: #7a5b25; }
+  /* Navy book-cloth for Alfred's own actions. */
+  .btn-violet { background: #2d4470; border-color: #22365a; color: #f1e6cf; box-shadow: inset 0 1px 0 rgba(255,255,255,.12); }
+  .btn-violet:hover:not(:disabled) { background: #263b62; }
+  @media (prefers-color-scheme: dark) { .btn-violet { background: #3a5487; border-color: #4b67a0; color: #f6eedc; } .btn-violet:hover:not(:disabled) { background: #43609a; } }
+  .btn-ghost { background: transparent; border-color: transparent; }
+  .btn-ghost:hover:not(:disabled) { background: var(--sunk); border-color: transparent; }
+  .btn-danger { color: var(--bad); }
+  .btn-danger:hover:not(:disabled) { background: var(--bad-soft); border-color: var(--bad-soft); }
+  .btn-sm { min-height: 32px; padding: 0 .7rem; font-size: 13px; border-radius: 7px; }
+  .icon-btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 36px; height: 36px; border-radius: 8px; color: var(--muted);
+    background: transparent; border: 0; transition: background .15s, color .15s;
+  }
+  .icon-btn:hover { background: var(--sunk); color: var(--ink); }
+  .input {
+    width: 100%; min-height: 42px; padding: .5rem .8rem; border-radius: 7px;
+    background: var(--sunk); color: var(--ink); font-family: var(--font-sans);
+    border: 1px solid var(--line-2); font-size: 16px; /* 16px avoids iOS zoom */
+    box-shadow: inset 0 1px 2px rgba(60, 35, 15, .08);
+    transition: border-color .15s, background .15s, box-shadow .15s;
+  }
+  .input::placeholder { color: var(--muted); opacity: .8; font-style: italic; }
+  .input:focus { outline: none; border-color: var(--brass); background: var(--card); box-shadow: 0 0 0 3px color-mix(in oklab, var(--brass-2) 28%, transparent); }
+  textarea.input { line-height: 1.45; resize: vertical; }
+  select.input { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 18px) 55%, calc(100% - 13px) 55%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 2rem; }
+  .field-label { display: block; font-size: 13px; font-weight: 600; color: var(--ink-2); margin-bottom: .3rem; }
+  .chip {
+    display: inline-flex; align-items: center; gap: .35rem;
+    min-height: 32px; padding: 0 .8rem; border-radius: 999px;
+    font-size: 13px; font-weight: 500;
+    background: var(--card); border: 1px solid var(--line-2); color: var(--ink-2);
+    transition: all .15s;
+  }
+  .chip:hover { border-color: var(--brass-1); }
+  .chip:disabled { opacity: .55; }
+  .chip[aria-pressed="true"] { background: var(--leather); color: var(--leather-ink); border-color: var(--brass-3); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--brass-1) 40%, transparent); }
+  .seg { display: inline-flex; background: var(--sunk); border: 1px solid var(--line-2); border-radius: 9px; padding: 3px; gap: 2px; box-shadow: inset 0 1px 2px rgba(60, 35, 15, .08); }
+  .seg > button { border: 0; background: transparent; color: var(--muted); font-size: 13px; font-weight: 600; padding: .35rem .75rem; border-radius: 6px; min-height: 32px; transition: all .15s; }
+  .seg > button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(40,20,5,.18), inset 0 -2px 0 var(--brass-1); }
+  .hairline { border-color: var(--line); }
+
+  /* ---- study furniture */
+  .brass { background: var(--brass-grad); }
+  .brass-text { background: var(--brass-grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .brass-rule { height: 1px; border: 0; background: var(--brass-rule); opacity: .8; }
+  /* Tooled leather with a stitched inner edge. */
+  .leather {
+    background-color: var(--leather);
+    background-image:
+      radial-gradient(ellipse at 30% 0%, rgba(255, 220, 170, .10), transparent 55%),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.3' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .9 -.3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+      linear-gradient(180deg, var(--leather), var(--leather-2));
+    color: var(--leather-ink);
+  }
+  .stitched { position: relative; }
+  .stitched::after {
+    content: ""; position: absolute; inset: 7px; pointer-events: none;
+    border: 1.5px dashed color-mix(in oklab, var(--brass-1) 55%, transparent);
+    border-radius: 6px;
+  }
+  /* The brass nameplate behind “Alfred”. */
+  .nameplate {
+    background: var(--brass-grad); color: #2a1a0b;
+    border: 1px solid #7a5b25; border-radius: 4px;
+    box-shadow: inset 0 1px 0 rgba(255, 245, 210, .6), inset 0 -1px 0 rgba(80, 50, 15, .4), 0 2px 4px rgba(0, 0, 0, .35);
+    text-shadow: 0 1px 0 rgba(255, 240, 200, .45);
+    position: relative;
+  }
+  .nameplate::before, .nameplate::after { /* screw heads */
+    content: ""; position: absolute; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #f3dc95, #8c6a2f 70%);
+    box-shadow: inset 0 0 0 .5px rgba(60, 40, 10, .6);
+  }
+  .nameplate::before { left: 6px; }
+  .nameplate::after { right: 6px; }
+  /* Wax-seal monogram. */
+  .seal {
+    display: inline-flex; align-items: center; justify-content: center; border-radius: 50%;
+    background: radial-gradient(circle at 38% 32%, #b5413a, #7d1f1b 55%, #5c1411);
+    color: #f3d9b8; font-family: var(--font-serif); font-weight: 700; font-style: italic;
+    box-shadow: inset 0 0 0 2px rgba(60, 10, 8, .35), inset 0 0 0 4px rgba(255, 200, 170, .12), 0 2px 4px rgba(40, 10, 5, .4);
+    text-shadow: 0 -1px 0 rgba(0, 0, 0, .4);
+  }
+  /* Book-spine tabs (Habits · Tasks · To-dos). */
+  .spine-tab {
+    border: 1px solid var(--line-2); background: var(--sunk); color: var(--muted);
+    transition: all .15s; position: relative;
+  }
+  .spine-tab:hover { color: var(--ink); border-color: var(--brass-1); }
+  .spine-tab-on { color: var(--leather-ink); border-color: var(--brass-3); box-shadow: inset 0 0 0 3px var(--leather), inset 0 0 0 4px color-mix(in oklab, var(--brass-1) 70%, transparent), var(--shadow); }
+  .spine-tab-on, .kind-card-on { background-color: var(--leather); background-image: linear-gradient(180deg, rgba(255, 220, 170, .08), transparent 60%); }
+  .spine-tab-on:hover { color: var(--leather-ink); }
+  .spine-count { font-size: 11.5px; font-weight: 700; min-width: 20px; padding: 0 6px; border-radius: 99px; background: var(--line); color: var(--ink-2); }
+  .spine-tab-on .spine-count { background: var(--brass-grad); color: #2a1a0b; }
+  /* Active mobile tab: brass icon with a small brass bar above. */
+  .tab-on { color: #e7c873; }
+  .tab-on::before { content: ""; position: absolute; top: 0; left: 30%; right: 30%; height: 2px; border-radius: 0 0 2px 2px; background: var(--brass-grad); }
+  .kind-card-on { color: var(--leather-ink); border-color: var(--brass-3); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--brass-1) 60%, transparent), var(--shadow); }
+}
+
+/* ------------------------------------------------------------------ motion */
+@keyframes fade-up { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes pop { 0% { transform: scale(1); } 40% { transform: scale(1.18); } 100% { transform: scale(1); } }
+@keyframes dots { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+@keyframes sheet-up { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes shimmer { 0% { background-position: -200px 0; } 100% { background-position: 200px 0; } }
+@keyframes celebrate { 0% { opacity: 0; transform: translateY(0) scale(.6); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateY(-60px) scale(1.2); } }
+.animate-fade-up { animation: fade-up .3s ease-out both; }
+.animate-pop { animation: pop .35s ease-out; }
+.animate-fade-in { animation: fade-in .2s ease-out both; }
+.animate-sheet-up { animation: sheet-up .28s cubic-bezier(.2,.8,.2,1) both; }
+.dot-bounce > span { display: inline-block; width: 6px; height: 6px; border-radius: 99px; background: currentColor; animation: dots 1.2s infinite; }
+.dot-bounce > span:nth-child(2) { animation-delay: .15s; }
+.dot-bounce > span:nth-child(3) { animation-delay: .3s; }
+.skeleton { background: linear-gradient(90deg, var(--sunk) 0, var(--line) 50%, var(--sunk) 100%); background-size: 400px 100%; animation: shimmer 1.4s infinite linear; border-radius: 12px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+
+.safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+.scrollbar-none { scrollbar-width: none; }
+.scrollbar-none::-webkit-scrollbar { display: none; }

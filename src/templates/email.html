@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>{{ c.subject }}</title>
+</head>
+{%- set morning = kind == "morning" -%}
+{%- set ink = "#1c1917" -%}
+{%- set muted = "#78716c" -%}
+{%- set line = "#ece7df" -%}
+{%- set accent = "#b45309" if morning else "#6d28d9" -%}
+{%- set sans = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" -%}
+{%- set serif = "Georgia,'Times New Roman',serif" -%}
+<body style="margin:0;padding:0;background:#f3efe7;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;">{{ c.headline }} — {{ c.intro }}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3efe7;">
+<tr><td align="center" style="padding:24px 12px 40px;">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;">
+
+  <!-- Header -->
+  <tr><td style="border-radius:20px 20px 0 0;padding:36px 36px 32px;
+      background-color:{{ '#1e293b' if morning else '#1e1b4b' }};
+      background-image:linear-gradient(135deg,{{ '#1e293b 0%,#7c2d12 120%' if morning else '#0f172a 0%,#4c1d95 120%' }});">
+    <div style="font:600 11px/1 {{ sans }};letter-spacing:.18em;text-transform:uppercase;color:{{ '#fcd34d' if morning else '#c4b5fd' }};">
+      {{ "☀️  Morning briefing" if morning else "🌙  Evening wrap-up" }}
+    </div>
+    <div style="font:14px/1.4 {{ sans }};color:#cbd5e1;margin-top:10px;">{{ v.date }}</div>
+    <div style="font:400 30px/1.2 {{ serif }};color:#ffffff;margin-top:14px;">{{ c.headline }}</div>
+    {% if c.intro %}<div style="font:15px/1.6 {{ sans }};color:#e2e8f0;margin-top:14px;">{{ c.intro }}</div>{% endif %}
+  </td></tr>
+
+  <!-- Stats -->
+  <tr><td style="background:#ffffff;padding:22px 24px 6px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+    {% for s in v.stats %}
+      <td width="33%" align="center" style="padding:4px;">
+        <div style="background:#faf7f2;border-radius:14px;padding:14px 6px;">
+          <div style="font:600 28px/1 {{ serif }};color:{{ '#b91c1c' if s.label == 'overdue' and s.n > 0 else ink }};">{{ s.n }}</div>
+          <div style="font:600 10px/1 {{ sans }};letter-spacing:.12em;text-transform:uppercase;color:{{ muted }};margin-top:8px;">{{ s.label }}</div>
+        </div>
+      </td>
+    {% endfor %}
+    </tr></table>
+  </td></tr>
+
+  <!-- Wins (evening) -->
+  {% if not morning and c.wins %}
+  <tr><td style="background:#ffffff;padding:22px 36px 4px;">
+    <div style="font:600 11px/1 {{ sans }};letter-spacing:.16em;text-transform:uppercase;color:#15803d;">🏆 Wins</div>
+    {% for w in c.wins %}
+    <div style="font:15px/1.5 {{ sans }};color:{{ ink }};padding:10px 14px;margin-top:10px;background:#f0fdf4;border-radius:12px;">{{ w }}</div>
+    {% endfor %}
+  </td></tr>
+  {% endif %}
+
+  <!-- Focus / Tomorrow -->
+  {% if c.focus %}
+  <tr><td style="background:#ffffff;padding:22px 36px 4px;">
+    <div style="font:600 11px/1 {{ sans }};letter-spacing:.16em;text-transform:uppercase;color:{{ accent }};">
+      {{ "🎯 Today's focus" if morning else "🌅 Set up for tomorrow" }}
+    </div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:8px;">
+    {% for f in c.focus %}
+      <tr>
+        <td width="34" valign="top" style="padding:10px 0;">
+          <div style="width:26px;height:26px;border-radius:13px;background:{{ accent }};color:#fff;font:700 13px/26px {{ sans }};text-align:center;">{{ loop.index }}</div>
+        </td>
+        <td style="padding:10px 0;font:16px/1.45 {{ sans }};color:{{ ink }};border-bottom:1px solid {{ line if not loop.last else '#ffffff' }};">{{ f }}</td>
+      </tr>
+    {% endfor %}
+    </table>
+  </td></tr>
+  {% endif %}
+
+  <!-- Schedule -->
+  {% if v.plan.blocks %}
+  <tr><td style="background:#ffffff;padding:22px 36px 4px;">
+    <div style="font:600 11px/1 {{ sans }};letter-spacing:.16em;text-transform:uppercase;color:{{ accent }};">🗓 {{ v.plan.label }}</div>
+    {% if v.plan.summary %}<div style="font:14px/1.5 {{ sans }};color:{{ muted }};margin-top:8px;">{{ v.plan.summary }}</div>{% endif %}
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:10px;">
+    {% for b in v.plan.blocks %}
+      <tr>
+        <td width="112" valign="top" style="padding:7px 10px 7px 0;font:600 12px/1.4 {{ sans }};color:{{ muted }};white-space:nowrap;">{{ b.time }}</td>
+        <td width="4" style="padding:4px 0;"><div style="width:4px;height:100%;min-height:20px;border-radius:2px;background:{{ b.color }};"></div></td>
+        <td style="padding:7px 0 7px 12px;font:{{ '600 ' if b.anchor else '' }}{{ '13px' if b.muted else '15px' }}/1.4 {{ sans }};color:{{ muted if b.muted else ink }};">{{ b.title }}</td>
+      </tr>
+    {% endfor %}
+    </table>
+    {% if v.plan.unplaced %}<div style="font:13px/1.5 {{ sans }};color:#b45309;margin-top:8px;">Didn't fit: {{ v.plan.unplaced | join(", ") }}</div>{% endif %}
+  </td></tr>
+  {% endif %}
+
+  <!-- Agenda -->
+  {% if v.overdue or v.today or (not morning and v.done_today) %}
+  <tr><td style="background:#ffffff;padding:22px 36px 4px;">
+    {% if v.overdue %}
+      <div style="font:600 11px/1 {{ sans }};letter-spacing:.16em;text-transform:uppercase;color:#b91c1c;">⚠️ Carried over</div>
+      {% for t in v.overdue %}
+      <div style="margin-top:8px;padding:10px 14px;border-left:3px solid #ef4444;background:#fef2f2;border-radius:0 10px 10px 0;font:15px/1.4 {{ sans }};color:{{ ink }};">
+        {{ t.icon }}&nbsp; {{ t.title }} <span style="color:#b91c1c;font-size:12px;">· was due {{ t.due }}</span>
+      </div>
+      {% endfor %}
+      <div style="height:14px;"></div>
+    {% endif %}
+    {% if v.today %}
+      <div style="font:600 11px/1 {{ sans }};letter-spacing:.16em;text-transform:uppercase;color:{{ muted }};">{{ "On the docket" if morning else "Still open today" }}</div>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:6px;">
+      {% for t in v.today %}
+        <tr><td style="padding:10px 0;border-bottom:1px solid {{ line if not loop.last else '#ffffff' }};font:15px/1.4 {{ sans }};color:{{ ink }};">
+          <span style="display:inline-block;width:10px;height:10px;border-radius:5px;background:{{ t.color }};margin-right:8px;"></span>{{ t.title }}
+          {% if t.high %}<span style="font:700 10px/1 {{ sans }};color:#b91c1c;background:#fee2e2;border-radius:6px;padding:3px 6px;margin-left:6px;">PRIORITY</span>{% endif %}
+          {% if t.streak %}<span style="font:600 11px/1 {{ sans }};color:#c2410c;background:#ffedd5;border-radius:6px;padding:3px 6px;margin-left:6px;">🔥 {{ t.streak }}</span>{% endif %}
+        </td>
+        <td align="right" style="padding:10px 0;border-bottom:1px solid {{ line if not loop.last else '#ffffff' }};font:13px/1.4 {{ sans }};color:{{ muted }};white-space:nowrap;">
+          {{ t.time or "" }}
+        </td></tr>
+      {% endfor %}
+      </table>
+    {% endif %}
+    {% if not morning and v.done_today %}
+      <div style="font:600 11px/1 {{ sans }};letter-spacing:.16em;text-transform:uppercase;color:#15803d;margin-top:16px;">✅ Done today</div>
+      <div style="font:14px/1.9 {{ sans }};color:{{ muted }};margin-top:6px;">
+        {% for d in v.done_today %}<span style="text-decoration:line-through;">{{ d.title }}</span>{% if not loop.last %} &nbsp;·&nbsp; {% endif %}{% endfor %}
+      </div>
+    {% endif %}
+  </td></tr>
+  {% endif %}
+
+  <!-- Goals -->
+  {% if v.goals %}
+  <tr><td style="background:#ffffff;padding:26px 36px 4px;">
+    <div style="font:600 11px/1 {{ sans }};letter-spacing:.16em;text-transform:uppercase;color:{{ muted }};">Goals</div>
+    {% for g in v.goals %}
+    <div style="margin-top:14px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+        <td style="font:600 15px/1.3 {{ sans }};color:{{ ink }};">{{ g.icon }}&nbsp; {{ g.title }}</td>
+        <td align="right" style="font:600 15px/1.3 {{ serif }};color:{{ g.color }};">{{ g.pct }}%</td>
+      </tr></table>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:8px;background:#f1ede6;border-radius:6px;"><tr>
+        {% if g.pct > 0 %}<td width="{{ g.pct }}%" style="background:{{ g.color }};height:8px;border-radius:6px;font-size:0;line-height:0;">&nbsp;</td>{% endif %}
+        {% if g.pct < 100 %}<td style="height:8px;font-size:0;line-height:0;">&nbsp;</td>{% endif %}
+      </tr></table>
+      <div style="font:12px/1.4 {{ sans }};color:{{ muted }};margin-top:6px;">
+        {{ g.detail or "" }}{% if g.detail and g.days_left is not none %} · {% endif %}{% if g.days_left is not none %}{{ g.days_left }} days left{% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </td></tr>
+  {% endif %}
+
+  <!-- Metrics -->
+  {% if v.metrics %}
+  <tr><td style="background:#ffffff;padding:26px 36px 4px;">
+    <div style="font:600 11px/1 {{ sans }};letter-spacing:.16em;text-transform:uppercase;color:{{ muted }};">Trends</div>
+    {% for m in v.metrics %}{% if m.has %}
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:12px;background:#faf7f2;border-radius:14px;">
+      <tr>
+        <td valign="top" style="padding:16px 18px;">
+          <div style="font:600 12px/1 {{ sans }};color:{{ muted }};">{{ m.icon }} {{ m.name }}</div>
+          <div style="font:400 30px/1.1 {{ serif }};color:{{ ink }};margin-top:8px;">{{ m.latest }}<span style="font:14px {{ sans }};color:{{ muted }};"> {{ m.unit }}</span></div>
+          {% if m.change %}<div style="font:600 12px/1 {{ sans }};color:{{ '#15803d' if m.change_good else '#b91c1c' }};margin-top:8px;">{{ m.change }}</div>{% endif %}
+          {% if m.target %}<div style="font:12px/1.4 {{ sans }};color:{{ muted }};margin-top:6px;">{{ m.to_target }} {{ m.unit }} to {{ m.target }}</div>{% endif %}
+          {% if not m.logged_today and morning %}<div style="font:12px/1.4 {{ sans }};color:{{ accent }};margin-top:6px;">Log today's number on Telegram →</div>{% endif %}
+        </td>
+        <td valign="bottom" align="right" style="padding:16px 18px;">
+          <table role="presentation" cellpadding="0" cellspacing="0"><tr>
+            {% for h in m.bars %}<td valign="bottom" style="padding:0 1px;"><div style="width:5px;height:{{ h }}px;background:{{ accent if loop.last else '#d6cfc4' }};border-radius:2px;"></div></td>{% endfor %}
+          </tr></table>
+        </td>
+      </tr>
+    </table>
+    {% endif %}{% endfor %}
+  </td></tr>
+  {% endif %}
+
+  <!-- Habits + week -->
+  {% if v.habits %}
+  <tr><td style="background:#ffffff;padding:26px 36px 4px;">
+    <div style="font:600 11px/1 {{ sans }};letter-spacing:.16em;text-transform:uppercase;color:{{ muted }};">Habits</div>
+    <div style="margin-top:10px;">
+      {% for h in v.habits %}
+      <span style="display:inline-block;margin:0 6px 8px 0;padding:7px 12px;border-radius:999px;background:{{ '#ffedd5' if h.streak >= 2 else '#f1ede6' }};font:13px/1 {{ sans }};color:{{ ink }};">
+        {{ h.title }}{% if h.streak >= 2 %} &nbsp;<b style="color:#c2410c;">🔥 {{ h.streak }}</b>{% endif %}
+      </span>
+      {% endfor %}
+    </div>
+  </td></tr>
+  {% endif %}
+  <tr><td style="background:#ffffff;padding:18px 36px 4px;">
+    <div style="font:600 11px/1 {{ sans }};letter-spacing:.16em;text-transform:uppercase;color:{{ muted }};">Last 7 days</div>
+    <table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:10px;"><tr>
+      {% for d in v.week %}
+      <td valign="bottom" align="center" style="padding:0 6px;">
+        <div style="font:600 10px/1 {{ sans }};color:{{ muted }};margin-bottom:4px;">{{ d.n if d.n else "" }}</div>
+        <div style="width:22px;height:{{ d.h }}px;background:{{ accent if loop.last else '#d6cfc4' }};border-radius:4px;"></div>
+        <div style="font:10px/1 {{ sans }};color:{{ muted }};margin-top:6px;">{{ d.label }}</div>
+      </td>
+      {% endfor %}
+    </tr></table>
+  </td></tr>
+
+  <!-- Lists -->
+  {% if v.lists %}
+  <tr><td style="background:#ffffff;padding:26px 36px 4px;">
+    <div style="font:600 11px/1 {{ sans }};letter-spacing:.16em;text-transform:uppercase;color:{{ muted }};">Lists</div>
+    {% for l in v.lists %}
+    <div style="margin-top:10px;font:14px/1.5 {{ sans }};color:{{ ink }};"><b>{{ l.name }}</b> <span style="color:{{ muted }};">({{ l.open }})</span><br>
+      <span style="color:{{ muted }};font-size:13px;">{{ l.preview }}</span></div>
+    {% endfor %}
+  </td></tr>
+  {% endif %}
+
+  <!-- Coach note -->
+  {% if c.coach_note or c.spark %}
+  <tr><td style="background:#ffffff;padding:26px 36px 8px;">
+    <div style="background:{{ '#fffbeb' if morning else '#f5f3ff' }};border-radius:16px;padding:20px 22px;">
+      <div style="font:600 11px/1 {{ sans }};letter-spacing:.16em;text-transform:uppercase;color:{{ accent }};">From Alfred</div>
+      {% if c.coach_note %}<div style="font:15px/1.6 {{ sans }};color:{{ ink }};margin-top:10px;">{{ c.coach_note }}</div>{% endif %}
+      {% if c.spark %}<div style="font:italic 17px/1.5 {{ serif }};color:{{ accent }};margin-top:12px;">“{{ c.spark }}”</div>{% endif %}
+    </div>
+  </td></tr>
+  {% endif %}
+
+  <!-- Footer -->
+  <tr><td style="background:#ffffff;border-radius:0 0 20px 20px;padding:20px 36px 32px;" align="center">
+    {% if web_url %}
+    <a href="{{ web_url }}" style="display:inline-block;background:{{ ink }};color:#ffffff;text-decoration:none;font:600 14px/1 {{ sans }};padding:13px 22px;border-radius:999px;">Open your dashboard</a>
+    {% endif %}
+    <div style="font:12px/1.6 {{ sans }};color:{{ muted }};margin-top:16px;">Reply to Alfred on Telegram to log, add, or check things off.</div>
+  </td></tr>
+
+  <tr><td align="center" style="padding:18px;font:11px/1.5 {{ sans }};color:#a8a29e;">Alfred · running locally on your Mac mini</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>
