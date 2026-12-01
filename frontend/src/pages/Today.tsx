@@ -363,32 +363,61 @@ function QuickAdd() {
 }
 
 function Habits({ habits, today, doneIds, onToggle, completing }: { habits: Task[]; today: string; doneIds: Set<number>; onToggle: (t: Task) => void; completing: Set<number> }) {
+  // Everything visible at once: today's habits wrap into a grid (still-to-do first);
+  // ones not due today collapse into a single quiet line rather than taking a card.
+  const isDone = (h: Task) => doneIds.has(h.id) || completing.has(h.id)
+  const dueToday = habits.filter((h) => isDone(h) || (h.due_date ?? '') <= today)
+  const later = habits.filter((h) => !dueToday.includes(h))
+    .sort((a, b) => (a.due_date ?? '').localeCompare(b.due_date ?? ''))
+  const ordered = [...dueToday].sort((a, b) => Number(isDone(a)) - Number(isDone(b)))
+  const doneCount = dueToday.filter(isDone).length
   return (
     <Card className="p-5">
-      <SectionHeader label="Habits" title="Daily rhythm" />
-      <ul className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-1 scrollbar-none">
-        {habits.map((h) => {
-          const doneToday = doneIds.has(h.id) || completing.has(h.id)
-          const notDue = !doneToday && (h.due_date ?? '') > today
-          return (
-            <li key={h.id} className={cx(notDue && 'opacity-60', 'flex w-[132px] shrink-0 flex-col items-center rounded-2xl border px-3 py-3.5 text-center transition-colors',
-              doneToday ? 'border-transparent bg-accent-soft' : 'border-line bg-sunk')}>
-              <CheckCircle
-                checked={doneToday}
-                onChange={() => !doneToday && !notDue && onToggle(h)}
-                disabled={doneToday || notDue}
-                label={doneToday ? `${h.title} — done today` : notDue ? `${h.title} — not due today` : `Mark “${h.title}” done`}
-                color={h.area_color}
-                size={34}
-              />
-              <div className="mt-2 line-clamp-2 text-[13.5px] font-medium leading-tight text-ink">{h.title}</div>
-              <div className="mt-1 text-[12px] text-muted">
-                {h.streak ? <span className="font-semibold text-accent">🔥 {h.streak}</span> : notDue && h.due_date ? <span>next: {relDay(h.due_date, today).toLowerCase()}</span> : <span>start a streak</span>}
-              </div>
-            </li>
-          )
-        })}
-      </ul>
+      <div className="flex items-start justify-between gap-3">
+        <SectionHeader label="Habits" title="Daily rhythm" />
+        {dueToday.length > 0 && (
+          <span className="mt-1 shrink-0 text-[12.5px] text-muted">
+            {doneCount === dueToday.length ? 'All seen to, sir' : `${doneCount} of ${dueToday.length} today`}
+          </span>
+        )}
+      </div>
+      {ordered.length > 0 ? (
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(118px,1fr))] gap-3">
+          {ordered.map((h) => {
+            const doneToday = isDone(h)
+            return (
+              <li key={h.id} className={cx('flex min-w-0 flex-col items-center rounded-2xl border px-3 py-3.5 text-center transition-colors',
+                doneToday ? 'border-transparent bg-accent-soft' : 'border-line bg-sunk')}>
+                <CheckCircle
+                  checked={doneToday}
+                  onChange={() => !doneToday && onToggle(h)}
+                  disabled={doneToday}
+                  label={doneToday ? `${h.title} — done today` : `Mark “${h.title}” done`}
+                  color={h.area_color}
+                  size={34}
+                />
+                <div className="mt-2 line-clamp-2 text-[13.5px] font-medium leading-tight text-ink">{h.title}</div>
+                <div className="mt-1 text-[12px] text-muted">
+                  {h.streak ? <span className="font-semibold text-accent">🔥 {h.streak}</span> : <span>start a streak</span>}
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      ) : (
+        <p className="text-[13.5px] text-muted">No habits due today, sir.</p>
+      )}
+      {later.length > 0 && (
+        <p className="mt-3 border-t border-line pt-3 text-[12.5px] leading-relaxed text-muted">
+          <span className="label mr-1.5">Coming round</span>
+          {later.map((h, i) => (
+            <span key={h.id}>
+              {i > 0 && ' · '}
+              <span className="text-ink-2">{h.title}</span>{h.due_date ? ` ${relDay(h.due_date, today).toLowerCase()}` : ''}
+            </span>
+          ))}
+        </p>
+      )}
     </Card>
   )
 }
