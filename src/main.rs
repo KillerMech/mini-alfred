@@ -4,6 +4,7 @@ mod agent;
 mod app;
 mod config;
 mod db;
+mod eval;
 mod llm;
 mod mailer;
 mod persona;
@@ -28,6 +29,8 @@ USAGE:
   alfred report morning|evening [--print]   build and send (or print) a report
   alfred weigh                 let Alfred assign importance to unweighted tasks
   alfred telegram-test         send a test Telegram message
+  alfred eval <model> [<model>...] [--only <scenario>]
+                               score local models on everyday scenarios (throwaway data; report in target/eval/)
 ";
 
 #[tokio::main]
@@ -95,6 +98,17 @@ async fn main() -> Result<()> {
         "telegram-test" => {
             app.telegram.send_html("👋 Alfred here. Telegram is wired up.", None, None).await?;
             println!("sent");
+        }
+        "eval" => {
+            let mut models = vec![];
+            let mut only = None;
+            let mut it = args[1..].iter();
+            while let Some(a) = it.next() {
+                if a == "--only" { only = it.next().cloned(); } else { models.push(a.clone()); }
+            }
+            if models.is_empty() { models.push(app.cfg.llm.model.clone()); }
+            let path = eval::run(&app.cfg, &models, only.as_deref()).await?;
+            println!("\nReport: {}", path.display());
         }
         _ => print!("{USAGE}"),
     }

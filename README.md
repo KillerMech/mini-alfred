@@ -183,7 +183,20 @@ None of these are in the repository, so the repo holds no personal data or secre
 cargo test                                   # unit tests (recurrence, parsing, store, planner)
 cd frontend && npm install && npm run dev    # Vite dev server; proxies /api → 127.0.0.1:8799
 ALFRED_CONFIG=/path/to/test.toml cargo run -- serve   # a test instance (set [web] port = 8799 and a separate db_path)
+alfred eval model-a model-b [--only plan]    # score local models on everyday scenarios
 ```
+
+**Comparing models:** `alfred eval` runs each model through a dozen everyday scenarios:
+- planning a workday and a weekend
+- "remind me Thursday at 2pm"
+- two items in one message
+- a someday to-do and a new habit
+- grocery items and marking something done
+- a day off
+- logging a number
+- small talk and the morning report
+
+Each scenario gets a fresh throwaway database of made-up data. Your real data, Telegram and email are never touched. The command scores each check, times every scenario and measures generation speed. It writes a side-by-side report with transcripts to `target/eval/`. Model names are the ones your LLM server knows (`/v1/models`).
 
 - **Backend:** Rust (axum, tokio, rusqlite, reqwest, lettre, minijinja).
 - **Frontend:** React 19, Vite, Tailwind v4 and Recharts, embedded in the binary at build time.

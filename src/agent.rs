@@ -26,6 +26,8 @@ static TOOLS: LazyLock<Value> = LazyLock::new(|| {
     let area = json!({"type":"string","description":AREA});
     let recur = json!({"type":"string","description":RECUR});
     let strs = json!({"type":"array","items":{"type":"string"}});
+    // Day names are resolved in code; models slip when converting them to dates themselves.
+    let day = json!({"type":"string","description":"a weekday name for the coming 7 days (e.g. 'friday' — use the name when the user named a day; don't convert it yourself), 'today', 'tomorrow', or YYYY-MM-DD"});
     Value::Array(vec![
         f("add_task", "Create a NEW habit, task (set time) or to-do. Call it once per item, with every field (including remind_at) in that one call; to change an item you already added, use update_task with its id. Use remind_at only when the user wants a ping at a specific time.",
           json!({"kind":{"type":"string","enum":["habit","task","todo"],"description":"habit = something done daily or every so often at a flexible time (needs recur); task = happens at a set date and time (needs due_date and due_time; may recur); todo = backlog item to get done eventually (no time; due_date is only a deadline; do_date is a day planned for it)."},
@@ -80,12 +82,12 @@ static TOOLS: LazyLock<Value> = LazyLock::new(|| {
         f("update_anchor", "Change a fixed commitment (times, days, title) or pause it with active=false.",
           json!({"anchor_id":i,"title":s,"days":s,"date":s,"start":s,"end":s,"active":{"type":"boolean"}}), &["anchor_id"]),
         f("skip_commitments", "Take fixed commitments off for one date (a day off work, a cancelled class). Usually followed by plan_days for that date with instructions about how to use the time.",
-          json!({"date":{"type":"string","description":"weekday name, tomorrow, or YYYY-MM-DD"},"anchor_ids":{"type":"array","items":i}}), &["date","anchor_ids"]),
+          json!({"date":day.clone(),"anchor_ids":{"type":"array","items":i}}), &["date","anchor_ids"]),
         f("restore_commitments", "Undo skip_commitments for a date.",
-          json!({"date":s,"anchor_ids":{"type":"array","items":i}}), &["date","anchor_ids"]),
+          json!({"date":day.clone(),"anchor_ids":{"type":"array","items":i}}), &["date","anchor_ids"]),
         f("remove_anchor", "Delete a fixed commitment.", json!({"anchor_id":i}), &["anchor_id"]),
         f("plan_days", "Draft (or redraft) time-blocked schedules. Use for 'plan my week', 'plan tomorrow', 'redo Thursday, keep it light'. force=true overwrites days the user edited by hand.",
-          json!({"start_date":{"type":"string","description":"today, tomorrow, a weekday name, or YYYY-MM-DD"},"days":{"type":"integer","description":"how many days, 1-7"},
+          json!({"start_date":day.clone(),"days":{"type":"integer","description":"how many days, 1-7"},
                  "instructions":{"type":"string","description":"special guidance for this plan"},"force":{"type":"boolean"}}),
           &["start_date"]),
         f("replan_today", "Re-plan the rest of today from now (keeps what already happened). Use when the day slipped or something came up.",
