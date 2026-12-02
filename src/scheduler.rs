@@ -129,15 +129,43 @@ async fn tick(app: &Arc<App>) -> Result<()> {
         }
     }
 
-    // Morning briefing.
+    // Before the day starts (and before any block is announced), refresh today's untouched draft so
+    // last night's check-in answers (pushed tasks, cancellations) are reflected. Once the day is under
+    // way it is left alone: rewriting it would contradict the pings already sent.
     let sched = &app.cfg.schedule;
+    let refresh_at = {
+        let start = hm(&app.cfg.planner.day_start).map(|t| match t.overflowing_sub_signed(Duration::minutes(20)) {
+            (t, 0) => t,
+            _ => NaiveTime::MIN, // day starts just after midnight
+        });
+        match (start, hm(&sched.morning)) {
+            (Some(a), Some(b)) => a.min(b).format("%H:%M").to_string(),
+            (Some(a), None) => a.format("%H:%M").to_string(),
+            _ => sched.morning.clone(),
+        }
+    };
+    if due_once(app, "plan:today", &refresh_at, 3) {
+        let app2 = app.clone();
+        tokio::spawn(async move {
+            let today = app2.store.today();
+            let iso = today.to_string();
+            let st = app2.store.day_status(&iso).ok().flatten();
+            let started = app2.store.blocks(&iso).map(|bs| bs.iter().any(|b| b.pinged || b.status != "planned")).unwrap_or(true);
+            if matches!(st.as_deref(), None | Some("draft")) && !started {
+                if let Err(e) = planner::plan_day(&app2.planner(), today, &PlanOptions::default()).await {
+                    tracing::error!("morning planning: {e:#}");
+                }
+            }
+        });
+    }
+
+    // Morning briefing.
     if due_once(app, "report:morning", &sched.morning, 4) {
         let app2 = app.clone();
         tokio::spawn(async move {
-            // Make sure today has a schedule. An untouched draft is refreshed so last night's check-in
-            // answers (pushed tasks, cancellations) are reflected; hand-edited/approved days are kept.
+            // Only plan here if today somehow has no schedule at all; never redraw a day under way.
             let st = app2.store.day_status(&app2.store.today().to_string()).ok().flatten();
-            if matches!(st.as_deref(), None | Some("draft")) {
+            if st.is_none() {
                 if let Err(e) = planner::plan_day(&app2.planner(), app2.store.today(), &PlanOptions::default()).await {
                     tracing::error!("morning planning: {e:#}");
                 }

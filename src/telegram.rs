@@ -129,9 +129,12 @@ impl Telegram {
             .post(format!("{API}/bot{}/{method}", self.cfg.bot_token))
             .json(&params)
             .send()
-            .await?
+            .await
+            // reqwest errors carry the URL, which contains the bot token: never let it reach a log.
+            .map_err(|e| anyhow!("telegram {method}: {}", e.without_url()))?
             .json()
-            .await?;
+            .await
+            .map_err(|e| anyhow!("telegram {method}: {}", e.without_url()))?;
         if r["ok"].as_bool() != Some(true) {
             return Err(anyhow!("telegram {method}: {}", r["description"].as_str().unwrap_or("unknown error")));
         }
