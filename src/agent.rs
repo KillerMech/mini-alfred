@@ -54,6 +54,12 @@ static TOOLS: LazyLock<Value> = LazyLock::new(|| {
         f("add_list_items", "Add items to a checklist (groceries, packing, shopping, hardware store...). Creates the list if needed.",
           json!({"list":s,"items":strs,"area":area}), &["list","items"]),
         f("check_list_items", "Check off items on a checklist.", json!({"list":s,"items":strs}), &["list","items"]),
+        f("suggest_to", "Pass something along to another member of the household as a polite suggestion. They decide whether to take it on; nothing is added to their list unless they accept. Use only when the user wants someone else to do it.",
+          json!({"member":{"type":"string","description":"their name, as listed under HOUSEHOLD"},"title":s,"notes":s,
+                 "kind":{"type":"string","enum":["task","todo"],"description":"task = at a set date and time; todo = whenever they can"},
+                 "due_date":day.clone(),"due_time":{"type":"string","description":"HH:MM 24h"},"estimate_min":i}), &["member","title"]),
+        f("member_schedule", "Read another member's schedule for a date, if they share their calendar with the user. Read-only.",
+          json!({"member":s,"date":day.clone()}), &["member"]),
         f("log_metric", "Record a measurement for a long-term tracked metric (weight, steps, sleep hours, revenue...).",
           json!({"metric":{"type":"string","description":"metric name without units, e.g. Weight"},"value":n,
                  "at":{"type":"string","description":"YYYY-MM-DD HH:MM, default now"},"note":s,
@@ -122,6 +128,8 @@ How you work:
 - If something is genuinely ambiguous, make a best guess and say what you assumed.
 - Acknowledge real progress specifically. Be honest about slippage but kind and forward-looking. No guilt trips, no platitudes.
 - You also draft {name}'s daily time-blocked schedules around fixed commitments ("anchors"). When {name} mentions a regular commitment (work hours, school runs, gym, standing meetings) or an appointment, add an anchor. When asked to plan or re-plan, use plan_days / replan_today; for small tweaks ("move the gym to 7") use move_block. Give tasks a realistic estimate_min.
+- {name} may share the house with others (see HOUSEHOLD). You serve each of them separately and keep their affairs private. You never assign anything to another member and never put things on their list: if {name} would like someone else to do something, offer to pass it along with suggest_to — the other person decides. Send a suggestion only when {name} asks for it or agrees to it.
+- Lists shared with {name} are used like their own (add_list_items / check_list_items find them by name). Another member's shared calendar is read-only: look with member_schedule, never change it.
 - Replies go to a phone chat: a few lines at most, plain text, no tables or headings. Confirm what you did in a natural sentence or two, in character.
 
 Now: {now} ({weekday}). Timezone: {tz}.
@@ -129,6 +137,9 @@ Calendar: {calendar}
 
 Current state of {name}'s world:
 {snapshot}
+
+HOUSEHOLD:
+{household}
 
 FIXED COMMITMENTS (anchors):
 {anchors}
@@ -211,6 +222,9 @@ pub struct Agent {
     pub store: Arc<Store>,
     pub llm: Arc<Llm>,
     pub cfg: Config,
+    /// The household directory (other members, shares, suggestions) and who this Alfred serves.
+    pub dir: Arc<crate::household::Directory>,
+    pub uid: i64,
     /// Serialises conversations; messages are handled one at a time, in order.
     pub turn: tokio::sync::Mutex<()>,
     /// Texts currently queued or being handled (to drop duplicate re-sends).
@@ -235,6 +249,7 @@ impl Agent {
         Ok(PERSONA
             .replace("{voice}", &crate::persona::voice(&self.cfg.name, &self.cfg.address))
             .replace("{anchors}", &self.anchors_text()?)
+            .replace("{household}", &self.household_text()?)
             .replace("{schedules}", &match planner::upcoming_text(&self.store, 7)? { t if t.is_empty() => "none drafted yet".into(), t => t })
             .replace("{name}", &self.cfg.name)
             .replace("{now}", &now.format("%Y-%m-%d %H:%M").to_string())
@@ -242,6 +257,86 @@ impl Agent {
             .replace("{tz}", &self.cfg.timezone)
             .replace("{calendar}", &cal.join(", "))
             .replace("{snapshot}", &self.store.snapshot()?))
+    }
+
+    /// Other members, what they share with this person, and the shared lists' contents.
+    fn household_text(&self) -> Result<String> {
+        let others: Vec<_> = self.dir.users()?.into_iter().filter(|u| u.id != self.uid).collect();
+        if others.is_empty() {
+            return Ok(format!("Just {}.", self.cfg.name));
+        }
+        let mut out = vec![];
+        let to_me = self.dir.shares_to(self.uid)?;
+        let from_me = self.dir.shares_from(self.uid)?;
+        for u in &others {
+            let mut line = format!("- {} (you address them as \"{}\")", u.name, u.address);
+            if to_me.iter().any(|s| s.owner_id == u.id && s.kind == "calendar") {
+                line += "; shares their calendar with you (read-only, use member_schedule)";
+            }
+            if from_me.iter().any(|s| s.grantee_id == u.id && s.kind == "calendar") {
+                line += &format!("; can see {}'s calendar", self.cfg.name);
+            }
+            out.push(line);
+        }
+        for (owner, list) in self.shared_lists()? {
+            let open: Vec<_> = list.items.iter().filter(|i| !i.checked).map(|i| i.text.clone()).collect();
+            out.push(format!("Shared list \"{}\" ({}'s): {}", list.name, owner.name, if open.is_empty() { "empty".into() } else { open.join(", ") }));
+        }
+        let mine: Vec<String> = from_me.iter().filter(|s| s.kind == "list").filter_map(|s| {
+            let who = others.iter().find(|u| u.id == s.grantee_id)?;
+            let id: i64 = s.ref_.parse().ok()?;
+            let name = self.store.lists().ok()?.into_iter().find(|l| l.id == id)?.name;
+            Some(format!("\"{name}\" with {}", who.name))
+        }).collect();
+        if !mine.is_empty() {
+            out.push(format!("{} shares: {}", self.cfg.name, mine.join(", ")));
+        }
+        Ok(out.join("\n"))
+    }
+
+    /// Lists other members have shared with this person, with their owners.
+    fn shared_lists(&self) -> Result<Vec<(crate::household::User, crate::store::CheckList)>> {
+        let mut out = vec![];
+        for sh in self.dir.shares_to(self.uid)?.into_iter().filter(|s| s.kind == "list") {
+            let Ok(id) = sh.ref_.parse::<i64>() else { continue };
+            let owner = self.dir.user(sh.owner_id)?;
+            if let Some(l) = self.dir.store_of(owner.id)?.lists()?.into_iter().find(|l| l.id == id) {
+                out.push((owner, l));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Which store (and exact list name) a list name refers to: the user's own list, else a list shared
+    /// with them, else a new list of their own.
+    fn list_target(&self, name: &str) -> Result<(Arc<Store>, String)> {
+        let n = name.trim().to_lowercase();
+        let own = self.store.lists()?;
+        if let Some(l) = own.iter().find(|l| l.name.to_lowercase() == n) {
+            return Ok((self.store.clone(), l.name.clone()));
+        }
+        let shared = self.shared_lists()?;
+        if let Some((o, l)) = shared.iter().find(|(_, l)| l.name.to_lowercase() == n) {
+            return Ok((self.dir.store_of(o.id)?, l.name.clone()));
+        }
+        if let Some(l) = own.iter().find(|l| l.name.to_lowercase().contains(&n)) {
+            return Ok((self.store.clone(), l.name.clone()));
+        }
+        if let Some((o, l)) = shared.iter().find(|(_, l)| l.name.to_lowercase().contains(&n)) {
+            return Ok((self.dir.store_of(o.id)?, l.name.clone()));
+        }
+        Ok((self.store.clone(), name.trim().to_string()))
+    }
+
+    fn other_member(&self, name: &str) -> Result<crate::household::User> {
+        match self.dir.member_named(name)? {
+            Some(u) if u.id != self.uid => Ok(u),
+            Some(_) => bail!("that's {} themself", self.cfg.name),
+            None => {
+                let names: Vec<String> = self.dir.users()?.into_iter().filter(|u| u.id != self.uid).map(|u| u.name).collect();
+                bail!("no household member called {name:?}{}", if names.is_empty() { " (no one else lives here)".into() } else { format!("; members: {}", names.join(", ")) })
+            }
+        }
     }
 
     fn anchors_text(&self) -> Result<String> {
@@ -406,11 +501,13 @@ impl Agent {
                 (json!(v), format!("Searched tasks ({} found)", rows.len()))
             }
             "add_list_items" => {
-                let (list, added) = st.add_list_items(&req(a, "list")?, &strs(a, "items"), s(a, "area").as_deref())?;
+                let (target, name) = self.list_target(&req(a, "list")?)?;
+                let (list, added) = target.add_list_items(&name, &strs(a, "items"), s(a, "area").as_deref())?;
                 (json!({"list":list,"added":added}), format!("{list}: +{}", added.join(", ")))
             }
             "check_list_items" => {
-                let (changed, missing) = st.check_list_items(&req(a, "list")?, &strs(a, "items"), true)?;
+                let (target, name) = self.list_target(&req(a, "list")?)?;
+                let (changed, missing) = target.check_list_items(&name, &strs(a, "items"), true)?;
                 (json!({"checked":changed,"not_found":missing}), format!("Checked off {}", changed.join(", ")))
             }
             "log_metric" => {
@@ -455,6 +552,36 @@ impl Agent {
                 let name = req(a, "name")?;
                 let id = st.add_area(&name, &s(a, "icon").unwrap_or_default(), "")?;
                 (json!({"created_area":id}), format!("New area: {name}"))
+            }
+            "suggest_to" => {
+                let to = self.other_member(&req(a, "member")?)?;
+                let title = req(a, "title")?;
+                let today = st.today();
+                let mut item = json!({"kind": s(a, "kind").unwrap_or_else(|| "todo".into()), "estimate_min": i(a, "estimate_min")});
+                if let Some(d) = crate::store::parse_date(s(a, "due_date").as_deref(), today)? { item["due_date"] = json!(d); }
+                match crate::store::parse_time(s(a, "due_time").as_deref())? {
+                    Some(t) => { item["due_time"] = json!(t); item["kind"] = json!("task"); }
+                    // A day but no time: a to-do planned for that day, fitted into their schedule.
+                    None => {
+                        item["kind"] = json!("todo");
+                        if let Some(d) = item.as_object_mut().and_then(|o| o.remove("due_date")) { item["do_date"] = d; }
+                    }
+                }
+                let notes = s(a, "notes").unwrap_or_default();
+                let sg = crate::household::propose(&self.dir, &self.cfg.telegram, self.uid, to.id, &title, &notes, &item).await?;
+                (json!({"suggested_to": to.name, "title": sg.title, "status": "pending: they will accept or decline; tell the user it is up to them"}),
+                 format!("Suggested to {}: “{}”", to.name, sg.title))
+            }
+            "member_schedule" => {
+                let who = self.other_member(&req(a, "member")?)?;
+                if !self.dir.can_see_calendar(who.id, self.uid) {
+                    bail!("{} hasn't shared their calendar with {}", who.name, self.cfg.name);
+                }
+                let iso = crate::store::parse_date(s(a, "date").as_deref(), st.today())?.unwrap_or(st.today().to_string());
+                let d = chrono::NaiveDate::parse_from_str(&iso, "%Y-%m-%d")?;
+                let day = self.dir.store_of(who.id)?.day_schedule(d)?;
+                let blocks: Vec<String> = day.blocks.iter().map(|b| format!("{}–{} {}", b.start, b.end, b.title)).collect();
+                (json!({"member": who.name, "date": iso, "blocks": blocks}), format!("Looked at {}'s schedule for {}", who.name, d.format("%a %b %-d")))
             }
             other => bail!("unknown tool {other}"),
         })
@@ -556,6 +683,8 @@ mod tests {
             inflight: Default::default(),
             planned: Default::default(),
             added: Default::default(),
+            dir: Arc::new(crate::household::Directory::open(std::path::Path::new(":memory:"), chrono_tz::America::Chicago).unwrap()),
+            uid: 1,
         };
         // First pass: both items without reminders; second pass: same items "with reminders".
         agent.run_tool("add_task", &json!({"title":"Water the plants","kind":"task","due_date":"2026-12-03"})).await.unwrap();
@@ -566,5 +695,50 @@ mod tests {
         let open = agent.store.tasks("open", None).unwrap();
         assert_eq!(open.len(), 2);
         assert!(open.iter().all(|t| t.remind_at.is_some()));
+    }
+
+    #[tokio::test]
+    async fn household_sharing_and_suggestions() {
+        use crate::household::{Directory, Settings};
+        let tmp = std::env::temp_dir().join(format!("alfred-hh-{}", crate::config::random_token(6)));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let dir = Arc::new(Directory::open(&tmp.join("household.db"), chrono_tz::America::Chicago).unwrap());
+        let sam = dir.add_user("sam", "Sam", "sir", "password-1", &tmp.join("sam.db"), &Settings::default()).unwrap();
+        let jo = dir.add_user("jo", "Jo", "ma'am", "password-2", &tmp.join("jo.db"), &Settings::default()).unwrap();
+        let cfg = Config::default();
+        let llm = Arc::new(Llm::new(cfg.llm.clone()));
+        let a = crate::app::App::for_user(&cfg, dir.clone(), llm.clone(), sam.clone()).unwrap();
+        let b = crate::app::App::for_user(&cfg, dir.clone(), llm, jo.clone()).unwrap();
+        assert!(b.agent.system_prompt().unwrap().contains("(you address them as \"sir\")"));
+
+        // Sam's groceries, shared with Jo: Jo's "add to groceries" lands on Sam's list, not a new one.
+        a.store.add_list_items("Groceries", &["bread".into()], None).unwrap();
+        a.store.add_list_items("Gift ideas", &["watch".into()], None).unwrap();
+        let g = a.store.list_id("Groceries", false, None).unwrap();
+        dir.set_share(sam.id, jo.id, "list", &g.to_string(), true).unwrap();
+        b.agent.run_tool("add_list_items", &json!({"list":"groceries","items":["milk"]})).await.unwrap();
+        assert!(b.store.lists().unwrap().is_empty());
+        assert!(a.store.lists().unwrap().iter().any(|l| l.name == "Groceries" && l.items.iter().any(|i| i.text == "milk")));
+        // The unshared list stays invisible: Jo asking for "gift ideas" makes Jo's own list.
+        b.agent.run_tool("add_list_items", &json!({"list":"Gift ideas","items":["scarf"]})).await.unwrap();
+        assert!(!a.store.lists().unwrap().iter().any(|l| l.items.iter().any(|i| i.text == "scarf")));
+
+        // Calendars are private until shared.
+        assert!(b.agent.run_tool("member_schedule", &json!({"member":"Sam","date":"today"})).await.is_err());
+        dir.set_share(sam.id, jo.id, "calendar", "", true).unwrap();
+        assert!(b.agent.run_tool("member_schedule", &json!({"member":"Sam","date":"today"})).await.is_ok());
+
+        // A suggestion adds nothing to Jo's list until she accepts.
+        a.agent.run_tool("suggest_to", &json!({"member":"Jo","title":"Collect the parcel","due_date":"tomorrow"})).await.unwrap();
+        assert!(b.store.tasks("open", None).unwrap().is_empty());
+        let (incoming, _) = dir.suggestions_for(jo.id).unwrap();
+        assert_eq!(incoming.len(), 1);
+        assert!(crate::household::answer(&dir, &cfg.telegram, sam.id, incoming[0].id, true).await.is_err(), "only the recipient answers");
+        crate::household::answer(&dir, &cfg.telegram, jo.id, incoming[0].id, true).await.unwrap();
+        let jo_tasks = b.store.tasks("open", None).unwrap();
+        assert_eq!(jo_tasks.len(), 1);
+        assert_eq!(jo_tasks[0].title, "Collect the parcel");
+        assert!(a.store.tasks("open", None).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

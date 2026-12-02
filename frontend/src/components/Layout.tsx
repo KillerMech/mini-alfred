@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { Icon } from './Icon'
-import { useData } from '../state'
+import { useData, useSir } from '../state'
 import { cx } from '../lib/format'
 
 interface NavItem { to: string; label: string; icon: string }
@@ -30,6 +30,7 @@ function Monogram({ size = 34 }: { size?: number }) {
 }
 
 export function Layout({ children }: { children: ReactNode }) {
+  const sir = useSir()
   const { chat, planJob } = useData()
   const [moreOpen, setMoreOpen] = useState(false)
   const loc = useLocation()
@@ -81,7 +82,7 @@ export function Layout({ children }: { children: ReactNode }) {
         </nav>
         <div className="mt-auto flex items-center gap-2.5 px-3">
           <Monogram size={30} />
-          <p className="font-serif text-[13.5px] italic leading-snug text-leather-ink/70">Kept privately, sir — on your own machine.</p>
+          <p className="font-serif text-[13.5px] italic leading-snug text-leather-ink/70">Kept privately, {sir} — on your own machine.</p>
         </div>
       </aside>
 

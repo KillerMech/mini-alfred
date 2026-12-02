@@ -66,6 +66,9 @@ export interface PlanJob extends PlanRequest {
 
 interface DataCtx {
   name: string
+  /** How Alfred addresses the signed-in person ("sir", "ma'am", a first name…). */
+  address: string
+  setAddress: (a: string) => void
   dash: Dashboard | null
   dashError: string | null
   today: string
@@ -81,7 +84,8 @@ interface DataCtx {
 }
 const DataContext = createContext<DataCtx | null>(null)
 
-export function DataProvider({ name, children }: { name: string; children: ReactNode }) {
+export function DataProvider({ name, address: initialAddress, children }: { name: string; address: string; children: ReactNode }) {
+  const [address, setAddress] = useState(initialAddress)
   const [dash, setDash] = useState<Dashboard | null>(null)
   const [dashError, setDashError] = useState<string | null>(null)
   const [version, setVersion] = useState(0)
@@ -189,6 +193,8 @@ export function DataProvider({ name, children }: { name: string; children: React
 
   const value: DataCtx = {
     name: dash?.name ?? name,
+    address,
+    setAddress,
     dash,
     dashError,
     today: dash?.now.slice(0, 10) ?? isoDate(new Date()),
@@ -227,4 +233,10 @@ export function useAct() {
     },
     [toast, bump],
   )
+}
+
+/** How Alfred addresses the signed-in person, typeset ("sir", "ma’am", "Sam"). */
+export function useSir(): string {
+  const c = useContext(DataContext)
+  return (c?.address || 'sir').replace(/'/g, '’')
 }

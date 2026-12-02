@@ -1,6 +1,6 @@
 //! Telegram bot: two-way chat with Alfred, reminder pings with buttons, quick commands.
 
-use crate::app::App;
+use crate::app::{App, Household};
 use crate::config::TelegramConfig;
 use anyhow::{Result, anyhow};
 use chrono::Duration;
@@ -123,7 +123,7 @@ impl Telegram {
         !self.cfg.bot_token.is_empty()
     }
 
-    async fn api(&self, method: &str, params: Value) -> Result<Value> {
+    pub(crate) async fn api(&self, method: &str, params: Value) -> Result<Value> {
         let r: Value = self
             .http
             .post(format!("{API}/bot{}/{method}", self.cfg.bot_token))
@@ -166,14 +166,10 @@ impl Telegram {
         self.send_html(&md_to_html(text), None, chat_id).await
     }
 
-    fn allowed(&self, chat_id: i64) -> bool {
-        self.cfg.chat_ids.contains(&chat_id)
-    }
-
     // ------------------------------------------------------------ receiving
 
-    pub async fn run(app: Arc<App>) {
-        let tg = &app.telegram;
+    pub async fn run(hh: Arc<Household>) {
+        let tg = &hh.bot;
         if !tg.enabled() {
             tracing::info!("Telegram disabled (no bot_token)");
             return;
@@ -196,7 +192,7 @@ impl Telegram {
                 {"command":"help","description":"How to talk to Alfred"},
             ]}))
             .await;
-        let mut offset: i64 = app.store.kv_get("telegram_offset").unwrap_or(0);
+        let mut offset: i64 = hh.dir.kv_get("telegram_offset").unwrap_or(0);
         loop {
             let updates = match tg
                 .api("getUpdates", json!({"offset": offset, "timeout": 60, "allowed_updates": ["message", "callback_query"]}))
@@ -212,13 +208,13 @@ impl Telegram {
             };
             for u in updates {
                 offset = u["update_id"].as_i64().unwrap_or(offset) + 1;
-                let _ = app.store.kv_set("telegram_offset", &offset);
-                let app = app.clone();
+                let _ = hh.dir.kv_set("telegram_offset", &offset);
+                let hh = hh.clone();
                 tokio::spawn(async move {
                     let r = if u.get("callback_query").is_some() {
-                        on_callback(&app, &u["callback_query"]).await
+                        on_callback(&hh, &u["callback_query"]).await
                     } else {
-                        on_message(&app, &u["message"]).await
+                        on_message(&hh, &u["message"]).await
                     };
                     if let Err(e) = r {
                         tracing::error!("telegram update failed: {e:#}");
@@ -229,22 +225,41 @@ impl Telegram {
     }
 }
 
-async fn on_message(app: &Arc<App>, msg: &Value) -> Result<()> {
-    let tg = &app.telegram;
-    let Some(chat_id) = msg["chat"]["id"].as_i64() else { return Ok(()) };
-    let text = msg["text"].as_str().or(msg["caption"].as_str()).unwrap_or("").trim().to_string();
-    if !tg.allowed(chat_id) {
-        tracing::warn!("ignoring message from unauthorized chat {chat_id}");
-        if text.starts_with("/start") {
-            tg.send_html(
-                &format!("Hello. I only answer to my owner. Your chat id is <code>{chat_id}</code> — add it to <code>chat_ids</code> in Alfred's config."),
-                None,
-                Some(chat_id),
-            )
-            .await?;
+/// A chat that isn't linked to a member yet: only `/link <code>` (from Settings in the web app) works.
+async fn on_stranger(hh: &Arc<Household>, chat_id: i64, text: &str) -> Result<()> {
+    let tg = &hh.bot;
+    let (cmd, arg) = text.split_once(' ').unwrap_or((text, ""));
+    if cmd.split('@').next() == Some("/link") {
+        let key = format!("link:{}", arg.trim());
+        let found: Option<(i64, i64)> = hh.dir.kv_get(&key);
+        let now = chrono::Utc::now().timestamp();
+        if let Some((uid, _)) = found.filter(|(_, exp)| *exp > now) {
+            hh.dir.kv_del(&key)?;
+            hh.dir.link_telegram(uid, Some(chat_id))?;
+            hh.refresh(uid);
+            let u = hh.dir.user(uid)?;
+            tg.send_html(&format!("Very good, {}. This chat is now yours: reminders, your schedule and the evening check-in will come here. Just talk to me as you would to anyone. /help shows the shortcuts.", esc(&u.address)), None, Some(chat_id)).await?;
+            tracing::info!("linked Telegram for {}", u.username);
+        } else {
+            tg.send_html("I'm afraid that code isn't valid, or has expired. Settings in the web app will give you a fresh one.", None, Some(chat_id)).await?;
         }
         return Ok(());
     }
+    tracing::warn!("ignoring message from unlinked chat {chat_id}");
+    if cmd.starts_with("/start") {
+        tg.send_html("Good day. I serve the members of this household. To link this chat, open <b>Settings</b> in Alfred's web app and send me the code shown there, like <code>/link 123456</code>.", None, Some(chat_id)).await?;
+    }
+    Ok(())
+}
+
+async fn on_message(hh: &Arc<Household>, msg: &Value) -> Result<()> {
+    let Some(chat_id) = msg["chat"]["id"].as_i64() else { return Ok(()) };
+    let text = msg["text"].as_str().or(msg["caption"].as_str()).unwrap_or("").trim().to_string();
+    let Some(app) = hh.app_by_chat(chat_id) else {
+        return on_stranger(hh, chat_id, &text).await;
+    };
+    let app = &app;
+    let tg = &app.telegram;
     if text.is_empty() {
         return Ok(());
     }
@@ -301,16 +316,21 @@ async fn on_message(app: &Arc<App>, msg: &Value) -> Result<()> {
     Ok(())
 }
 
-async fn on_callback(app: &Arc<App>, cq: &Value) -> Result<()> {
-    let tg = &app.telegram;
+async fn on_callback(hh: &Arc<Household>, cq: &Value) -> Result<()> {
     let chat_id = cq["message"]["chat"]["id"].as_i64().unwrap_or(0);
-    if !tg.allowed(chat_id) {
-        return Ok(());
-    }
+    let Some(app) = hh.app_by_chat(chat_id) else { return Ok(()) };
+    let app = &app;
+    let tg = &app.telegram;
     let store = &app.store;
     let data = cq["data"].as_str().unwrap_or("");
     let parts: Vec<&str> = data.split(':').collect();
-    let outcome: Result<String> = (|| {
+    // Suggestions from another member: accepting puts the item on this person's own list.
+    let sg = match (parts[0], parts.get(1).and_then(|p| p.parse::<i64>().ok())) {
+        ("sg_yes", Some(id)) => Some(crate::household::answer(&hh.dir, &hh.base.telegram, app.user.id, id, true).await),
+        ("sg_no", Some(id)) => Some(crate::household::answer(&hh.dir, &hh.base.telegram, app.user.id, id, false).await),
+        _ => None,
+    };
+    let outcome: Result<String> = if let Some(r) = sg { r } else { (|| {
         let id: i64 = parts.get(1).ok_or_else(|| anyhow!("bad button"))?.parse()?;
         Ok(match parts[0] {
             "done" => store.complete_task(id)?.1,
@@ -341,7 +361,7 @@ async fn on_callback(app: &Arc<App>, cq: &Value) -> Result<()> {
             }
             _ => "Unknown action".into(),
         })
-    })();
+    })() };
     let note = outcome.unwrap_or_else(|e| format!("Couldn't do that: {e}"));
     let _ = tg
         .api("answerCallbackQuery", json!({"callback_query_id": cq["id"], "text": note.chars().take(190).collect::<String>()}))

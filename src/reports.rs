@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 const TEMPLATE: &str = include_str!("templates/email.html");
 
-const COACH_SYSTEM: &str = "{voice}\n\nYou are writing the personal parts of {name}'s {kind} email — as a butler's note to his employer. Ground every sentence in the data given — mention real \
+const COACH_SYSTEM: &str = "{voice}\n\nYou are writing the personal parts of {name}'s {kind} email — as a butler's note to the person he serves. Ground every sentence in the data given — mention real \
 tasks, numbers and streaks by name. Never invent facts. No generic platitudes, no famous quotes, no guilt. Keep it tight: \
 this is read on a phone over coffee. Respond with JSON only.";
 

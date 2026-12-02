@@ -938,6 +938,11 @@ impl Store {
         Ok(())
     }
 
+    pub fn item_list_id(&self, item_id: i64) -> Result<i64> {
+        self.db().query_row("SELECT list_id FROM list_items WHERE id=?1", [item_id], |r| r.get(0)).optional()?
+            .ok_or_else(|| anyhow!("no such item"))
+    }
+
     pub fn delete_item(&self, item_id: i64) -> Result<()> {
         self.db().execute("DELETE FROM list_items WHERE id=?1", [item_id])?;
         Ok(())

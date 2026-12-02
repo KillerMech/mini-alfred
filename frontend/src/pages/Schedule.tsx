@@ -1,11 +1,12 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import type { Anchor, DaySchedule, Task } from '../types'
-import { useAct, useData, useToast } from '../state'
+import { useAct, useData, useToast, useSir } from '../state'
 import { useLoad, useMedia } from '../lib/hooks'
 import { Card, ConfirmButton, DayStatusChip, ErrorNote, PageHeader, Skeleton } from '../components/ui'
 import { Icon } from '../components/Icon'
-import { Timeline } from '../components/Timeline'
+import { Timeline, type TimelineOverlay } from '../components/Timeline'
 import { BlockEditor } from '../components/BlockEditor'
 import { AnchorsManager } from '../components/Anchors'
 import { PlanDialog, PlanProgress } from '../components/Planning'
@@ -16,6 +17,7 @@ import { CheckinFlow } from '../components/Checkin'
 import { cx, plural } from '../lib/format'
 
 export default function Schedule() {
+  const sir = useSir()
   const { today, version, areas, planJob } = useData()
   const toast = useToast()
   const wide = useMedia('(min-width: 1024px)')
@@ -29,6 +31,27 @@ export default function Schedule() {
     [status],
   )
   const [checkinOpen, setCheckinOpen] = useState(false)
+
+  // Another member's calendar, shown read-only beside mine (if they share it with me).
+  const { data: hh } = useLoad(() => api.household(), [])
+  const sharedCals = hh?.calendars_shared_with_me ?? []
+  const [params, setParams] = useSearchParams()
+  const [overlayId, setOverlayId] = useState<number | null>(() => Number(params.get('of')) || readOverlay())
+  const overlayMember = sharedCals.find((m) => m.id === overlayId) ?? null
+  const showOverlay = (id: number | null) => {
+    setOverlayId(id)
+    writeOverlay(id)
+    if (params.has('of')) { params.delete('of'); setParams(params, { replace: true }) }
+  }
+  useEffect(() => { if (params.get('of')) writeOverlay(Number(params.get('of'))) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const theirs = useLoad(
+    () => (overlayMember ? api.schedule(ws, 7, overlayMember.id) : Promise.resolve(null)),
+    [ws, overlayMember?.id, version],
+  )
+  const overlay = useMemo<TimelineOverlay | undefined>(
+    () => (overlayMember && theirs.data ? { label: overlayMember.name, byDate: Object.fromEntries(theirs.data.map((d) => [d.date, d.blocks])) } : undefined),
+    [overlayMember, theirs.data],
+  )
 
   const [editBlock, setEditBlock] = useState<TBlock | null>(null)
   const [newBlock, setNewBlock] = useState<{ date: string; start: string; end: string } | null>(null)
@@ -78,7 +101,7 @@ export default function Schedule() {
       <PageHeader
         eyebrow="Time-blocked"
         title="Schedule"
-        subtitle="Your days, laid out hour by hour. Adjust as you see fit, sir — I shall handle the rest."
+        subtitle={`Your days, laid out hour by hour. Adjust as you see fit, ${sir} — I shall handle the rest.`}
         action={
           <>
             <button className="btn" onClick={() => setAnchorsOpen({ editId: null })}><Icon name="flag" size={17} />Fixed commitments</button>
@@ -98,6 +121,12 @@ export default function Schedule() {
         </div>
         <span className="font-serif text-[17px] text-ink">{weekLabel}</span>
         <div className="flex-1" />
+        {sharedCals.map((m) => (
+          <button key={m.id} className="chip" aria-pressed={overlayMember?.id === m.id} onClick={() => showOverlay(overlayMember?.id === m.id ? null : m.id)}
+            title={overlayMember?.id === m.id ? `Hide ${m.name}’s calendar` : `Show ${m.name}’s calendar beside yours`}>
+            <Icon name="eye" size={15} />{m.name}’s calendar
+          </button>
+        ))}
         {thisWeek && (
           <button className="btn btn-sm btn-ghost" disabled={!!planJob} onClick={() => setPlanOpen({ start: nextMon, days: 7 })}>Plan next week →</button>
         )}
@@ -127,6 +156,17 @@ export default function Schedule() {
 
       {data && (
         <Card className="mt-4 overflow-visible px-2 pb-3 pt-2 md:px-3">
+          {overlayMember && (
+            <div className="mx-1 mb-2 mt-1 flex flex-wrap items-center gap-2 rounded-xl border border-violet/25 bg-violet-soft px-3 py-2 text-[13px] text-ink-2">
+              <Icon name="eye" size={15} className="shrink-0 text-violet" />
+              <span className="min-w-0 flex-1">
+                {theirs.error
+                  ? <>I couldn’t fetch {overlayMember.name}’s calendar: {theirs.error}</>
+                  : <>{overlayMember.name}’s calendar is shown in the shaded strip of each day, for reference only.</>}
+              </span>
+              <button className="btn btn-sm btn-ghost" onClick={() => showOverlay(null)}>Hide</button>
+            </div>
+          )}
           {wide ? (
             <Timeline
               days={days.map((d) => ({ date: d.day.date, items: d.items }))}
@@ -137,12 +177,13 @@ export default function Schedule() {
               onBlock={onBlock}
               onEmpty={onEmpty}
               onMove={onMove}
+              overlay={overlay}
               header={(date, i) => <ColHeader d={days[i].day} off={(anchors ?? []).filter((a) => anchorOnDay(a, date) && anchorOff(a, date))} today={today} selected={selected === date} onClick={() => setSelected(date)} />}
             />
           ) : sel ? (
-            <Timeline days={[{ date: sel.day.date, items: sel.items }]} today={today} hourPx={60} base={base} onBlock={onBlock} onEmpty={onEmpty} />
+            <Timeline days={[{ date: sel.day.date, items: sel.items }]} today={today} hourPx={60} base={base} onBlock={onBlock} onEmpty={onEmpty} overlay={overlay} />
           ) : null}
-          <Legend />
+          <Legend overlay={overlayMember?.name} />
         </Card>
       )}
 
@@ -206,6 +247,7 @@ function DayTab({ d, today, selected, onClick }: { d: DaySchedule; today: string
 }
 
 function DayPanel({ day, today, anchors, onPlan, onAdd, onOpenTask, onCheckin }: { day: DaySchedule; today: string; anchors: Anchor[]; onPlan: () => void; onAdd: () => void; onOpenTask: (t: Task) => void; onCheckin: () => void }) {
+  const sir = useSir()
   const act = useAct()
   const { plan, planJob } = useData()
   const [instr, setInstr] = useState('')
@@ -216,7 +258,7 @@ function DayPanel({ day, today, anchors, onPlan, onAdd, onOpenTask, onCheckin }:
     const off = anchorOff(a, day.date)
     const ok = await act(
       () => (off ? api.unskipAnchor(a.id, day.date) : api.skipAnchor(a.id, day.date)),
-      off ? `“${a.title}” is back on, sir.` : `Very good — no “${a.title}” that day.`,
+      off ? `“${a.title}” is back on, ${sir}.` : `Very good — no “${a.title}” that day.`,
     )
     if (ok) setChangedOn(day.date)
   }
@@ -297,7 +339,7 @@ function DayPanel({ day, today, anchors, onPlan, onAdd, onOpenTask, onCheckin }:
           </ul>
           {changedOn === day.date && !past && (
             <div className="animate-fade-up mt-2.5 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-sunk px-3 py-2">
-              <span className="flex-1 text-[13px] text-ink-2">The day has changed shape, sir. Shall I re-plan it?</span>
+              <span className="flex-1 text-[13px] text-ink-2">The day has changed shape, {sir}. Shall I re-plan it?</span>
               <button className="btn btn-sm btn-primary" disabled={!!planJob} onClick={() => { setChangedOn(null); onPlan() }}>Re-plan this day</button>
               <button className="btn btn-sm btn-ghost" onClick={() => setChangedOn(null)}>Not now</button>
             </div>
@@ -339,13 +381,22 @@ function DayPanel({ day, today, anchors, onPlan, onAdd, onOpenTask, onCheckin }:
   )
 }
 
-function Legend() {
+const OVERLAY_KEY = 'alfred.schedule.overlay'
+function readOverlay(): number | null {
+  try { return Number(localStorage.getItem(OVERLAY_KEY)) || null } catch { return null }
+}
+function writeOverlay(id: number | null) {
+  try { if (id) localStorage.setItem(OVERLAY_KEY, String(id)); else localStorage.removeItem(OVERLAY_KEY) } catch { /* private mode */ }
+}
+
+function Legend({ overlay }: { overlay?: string }) {
   return (
     <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 px-2 text-[11.5px] text-muted">
       {(['task', 'habit', 'focus', 'admin', 'meal', 'break'] as const).map((k) => (
         <span key={k} className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full" style={{ background: KIND_META[k].color }} />{KIND_META[k].label}</span>
       ))}
       <span className="inline-flex items-center gap-1"><span className="h-2.5 w-3 rounded-sm" style={{ background: 'repeating-linear-gradient(135deg, var(--sunk) 0 3px, var(--line-2) 3px 4px)' }} />Fixed</span>
+      {overlay && <span className="inline-flex items-center gap-1"><span className="h-2.5 w-3 rounded-sm border-l-2 border-violet/50 bg-violet-soft" />{overlay}’s (read-only)</span>}
       <span className="hidden md:inline">· Click empty time to add a block · drag to move, drag the bottom edge to resize</span>
       <span className="md:hidden">· Tap empty time to add a block</span>
     </div>

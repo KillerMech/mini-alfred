@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from '../api'
 import type { Checkin, CheckinAction, Task } from '../types'
-import { useData, useToast } from '../state'
+import { useData, useToast, useSir } from '../state'
 import { useLoad, useNowMin } from '../lib/hooks'
 import { addDays, daysBetween, fmtShort, fmtTime } from '../lib/dates'
 import { toMin } from '../lib/schedule'
@@ -278,13 +278,14 @@ function ListRow({ t, today, result, onAct }: { t: Task; today: string; result?:
 }
 
 function Summary({ items, results, doneToday, busy, onClose }: { items: Task[]; results: Record<number, Result>; doneToday: Checkin['done_today']; busy: boolean; onClose: () => void }) {
+  const sir = useSir()
   const count = (...a: Outcome[]) => items.filter((t) => results[t.id] && a.includes(results[t.id].action)).length
   const done = count('done'), moved = count('tomorrow', 'week', 'date', 'back'), cancelled = count('cancel'), later = count('later')
   const empty = items.length === 0
   return (
     <div className="animate-fade-up flex flex-1 flex-col items-center pt-6 text-center">
       <div className="text-[52px] leading-none" aria-hidden="true">{empty ? '✨' : done >= moved ? '🌙' : '🌒'}</div>
-      <h2 className="mt-3 text-[30px] text-ink">{empty ? 'Nothing left open, sir.' : 'The day is accounted for, sir.'}</h2>
+      <h2 className="mt-3 text-[30px] text-ink">{empty ? `Nothing left open, ${sir}.` : `The day is accounted for, ${sir}.`}</h2>
       <p className="mt-1 max-w-xs text-[15px] text-muted">
         {empty ? 'Everything from today is seen to. Do enjoy your evening.' : 'Tomorrow begins with a clean slate. I shall have it ready.'}
       </p>
@@ -309,10 +310,10 @@ function Summary({ items, results, doneToday, busy, onClose }: { items: Task[]; 
             ))}
           </ul>
         ) : (
-          <p className="text-[14px] text-muted">Nothing ticked off today — no matter, sir. Tomorrow is a fresh page.</p>
+          <p className="text-[14px] text-muted">Nothing ticked off today — no matter, {sir}. Tomorrow is a fresh page.</p>
         )}
       </Card>
-      <button className="btn btn-primary mt-6 w-full !min-h-[52px] text-[16px]" onClick={onClose}>Good night, sir.</button>
+      <button className="btn btn-primary mt-6 w-full !min-h-[52px] text-[16px]" onClick={onClose}>Good night, {sir}.</button>
     </div>
   )
 }
@@ -328,6 +329,7 @@ function Stat({ n, label, cls }: { n: number; label: string; cls: string }) {
 
 /** Today-page card: appears from the check-in time onward, or late in the day when things are overdue. */
 export function CheckinCard({ onOpen }: { onOpen: () => void }) {
+  const sir = useSir()
   const { version, today } = useData()
   const now = useNowMin()
   const { data } = useLoad(() => api.checkin(), [version])
@@ -341,7 +343,7 @@ export function CheckinCard({ onOpen }: { onOpen: () => void }) {
       <Card className="flex items-center gap-3 p-4">
         <span className="text-2xl" aria-hidden="true">🌙</span>
         <div className="min-w-0 flex-1">
-          <div className="font-serif text-[17px] text-ink">The day is accounted for, sir.</div>
+          <div className="font-serif text-[17px] text-ink">The day is accounted for, {sir}.</div>
           <div className="text-[13px] text-muted">{data.done_today.length ? `${plural(data.done_today.length, 'thing')} done today.` : 'Nothing left open.'} Rest well.</div>
         </div>
       </Card>
@@ -350,7 +352,7 @@ export function CheckinCard({ onOpen }: { onOpen: () => void }) {
   return (
     <section className="card relative overflow-hidden p-5" style={{ background: 'linear-gradient(135deg, var(--violet-soft), var(--card) 70%)' }}>
       <div className="label flex items-center gap-1.5 !text-violet"><Icon name="moon" size={13} />End of day · {fmtTime(data.time)}</div>
-      <h2 className="mt-1 text-[22px] leading-tight text-ink">Shall we close the day, sir?</h2>
+      <h2 className="mt-1 text-[22px] leading-tight text-ink">Shall we close the day, {sir}?</h2>
       <p className="mt-1 text-[14px] text-muted">
         {plural(data.items.length, 'thing')} still open{overdue ? ', some overdue' : ''}
         {data.done_today.length ? ` · ${data.done_today.length} done today` : ''}. A minute now makes tomorrow lighter.

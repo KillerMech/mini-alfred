@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { api } from '../api'
 import type { Note, NoteKind } from '../types'
-import { useAct, useData } from '../state'
+import { useAct, useData, useSir } from '../state'
 import { useLoad } from '../lib/hooks'
 import { Card, ConfirmButton, Empty, ErrorNote, PageHeader, Segmented, Skeleton } from '../components/ui'
 import { AreaSelect } from '../components/AreaSelect'
@@ -92,6 +92,7 @@ function NoteCard({ n }: { n: Note }) {
 }
 
 function Composer() {
+  const sir = useSir()
   const act = useAct()
   const [text, setText] = useState('')
   const [kind, setKind] = useState<NoteKind>('win')
@@ -105,7 +106,7 @@ function Composer() {
     setBusy(false)
     if (r) setText('')
   }
-  const placeholder = kind === 'win' ? 'What went well? Big or small…' : kind === 'journal' ? 'How are you, sir — really?' : 'Something to remember…'
+  const placeholder = kind === 'win' ? 'What went well? Big or small…' : kind === 'journal' ? `How are you, ${sir} — really?` : 'Something to remember…'
   return (
     <Card className="p-4">
       <form onSubmit={submit}>

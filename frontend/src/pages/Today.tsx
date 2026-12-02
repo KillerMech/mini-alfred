@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react'
 import { cloth } from '../lib/schedule'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../api'
-import type { AgentAction, Metric, Task } from '../types'
-import { useAct, useData, useToast } from '../state'
+import type { AgentAction, Metric, Suggestion, Task } from '../types'
+import { useAct, useData, useToast, useSir } from '../state'
 import { useComplete } from '../components/useComplete'
 import { TaskRow } from '../components/TaskRow'
 import { TaskEditor } from '../components/TaskEditor'
@@ -16,11 +16,13 @@ import { CheckinCard, CheckinFlow } from '../components/Checkin'
 import { ActionChips, RichText } from '../components/ActionChips'
 import { useElapsed, useLoad } from '../lib/hooks'
 import { cx, fmtDelta, fmtNum, plural, trendTone } from '../lib/format'
-import { fmtLong, fmtStamp, greeting, relDay } from '../lib/dates'
+import { addDays, fmtLong, fmtStamp, greeting, relDay } from '../lib/dates'
 import { effectiveWeight } from '../lib/weight'
 import { ImportanceBar } from '../components/Importance'
+import { suggestionWhen } from '../lib/household'
 
 export default function Today() {
+  const sir = useSir()
   const { dash, dashError, refresh, today, version } = useData()
   const { data: openTasks } = useLoad(() => api.tasks('open'), [version])
   const [editing, setEditing] = useState<Task | null>(null)
@@ -53,9 +55,9 @@ export default function Today() {
       <header className="mb-6 pt-2 md:pt-4">
         <div className="label mb-1">{fmtLong(today)}</div>
         <h1 className="text-[32px] leading-[1.08] text-ink md:text-[40px]">
-          {greeting(dash.now)}, <span className="italic text-accent">sir</span>.
+          {greeting(dash.now)}, <span className="italic text-accent">{sir}</span>.
         </h1>
-        <p className="mt-2 font-serif text-[18px] italic text-muted">{summaryLine(tasksToday.length, overdue.length, agenda.done_today.length)}</p>
+        <p className="mt-2 font-serif text-[18px] italic text-muted">{summaryLine(tasksToday.length, overdue.length, agenda.done_today.length, sir)}</p>
         <hr className="brass-rule mt-3 w-48 !bg-[linear-gradient(90deg,#b08d57,#d4af37_40%,transparent)]" />
       </header>
 
@@ -66,6 +68,7 @@ export default function Today() {
         <Stat label="Best streak" value={bestStreak} icon="sparkle" suffix={bestStreak ? '🔥' : ''} />
       </div>
 
+      <Suggestions />
       <div className="mb-5 empty:hidden"><CheckinCard onOpen={() => setCheckinOpen(true)} /></div>
       {dash.schedule && <div className="mb-5"><TodaySchedule day={dash.schedule} /></div>}
 
@@ -95,8 +98,8 @@ export default function Today() {
               ) : (
                 <Empty icon={allClear ? '☀️' : '👌'} title={allClear ? 'A clear day' : 'Today’s list is done'} className="!py-5">
                   {agenda.done_today.length
-                    ? `You’ve already seen to ${plural(agenda.done_today.length, 'thing')} today. Very good, sir.`
-                    : 'Nothing due today, sir. Add something above, or enjoy the quiet.'}
+                    ? `You’ve already seen to ${plural(agenda.done_today.length, 'thing')} today. Very good, ${sir}.`
+                    : `Nothing due today, ${sir}. Add something above, or enjoy the quiet.`}
                 </Empty>
               )}
             </div>
@@ -227,6 +230,7 @@ export default function Today() {
 }
 
 function BacklogTeaser({ items, today, onOpen }: { items: Task[]; today: string; onOpen: (t: Task) => void }) {
+  const sir = useSir()
   if (!items.length) return null
   const mins = items.reduce((n, t) => n + (t.estimate_min ?? 0), 0)
   return (
@@ -252,18 +256,18 @@ function BacklogTeaser({ items, today, onOpen }: { items: Task[]; today: string;
         ))}
       </ul>
       <p className="mt-2 text-[12.5px] italic text-muted">
-        {items.length > 3 ? `and ${items.length - 3} more on the list` : 'That is the whole list'}{mins ? ` · about ${mins >= 60 ? `${Math.round(mins / 6) / 10} hours` : `${mins} minutes`} all told` : ''}. I’ll slot them into free time, sir.
+        {items.length > 3 ? `and ${items.length - 3} more on the list` : 'That is the whole list'}{mins ? ` · about ${mins >= 60 ? `${Math.round(mins / 6) / 10} hours` : `${mins} minutes`} all told` : ''}. I’ll slot them into free time, {sir}.
       </p>
     </Card>
   )
 }
 
-function summaryLine(today: number, overdue: number, done: number) {
-  if (!today && !overdue) return done ? `All in order — ${plural(done, 'thing')} seen to today.` : 'Nothing pressing today, sir. A fine day to get ahead.'
+function summaryLine(today: number, overdue: number, done: number, sir: string) {
+  if (!today && !overdue) return done ? `All in order — ${plural(done, 'thing')} seen to today.` : `Nothing pressing today, ${sir}. A fine day to get ahead.`
   const parts = []
   if (today) parts.push(`${plural(today, 'matter')} on today’s list`)
   if (overdue) parts.push(`${overdue} carried over`)
-  return parts.join(', ') + (done ? ` · ${done} done already. Splendid.` : '. One at a time, sir.')
+  return parts.join(', ') + (done ? ` · ${done} done already. Splendid.` : `. One at a time, ${sir}.`)
 }
 
 function Stat({ label, value, icon, tone, suffix }: { label: string; value: number; icon: string; tone?: 'good' | 'bad'; suffix?: string }) {
@@ -281,6 +285,7 @@ function Stat({ label, value, icon, tone, suffix }: { label: string; value: numb
 }
 
 function QuickAdd() {
+  const sir = useSir()
   const { today, chat } = useData()
   const act = useAct()
   const toast = useToast()
@@ -304,7 +309,7 @@ function QuickAdd() {
       if (r) {
         setReply(r)
         setText('')
-      } else toast('My apologies, sir — I couldn’t answer just now.', 'bad')
+      } else toast(`My apologies, ${sir} — I couldn’t answer just now.`, 'bad')
     }
     setBusy(false)
   }
@@ -319,7 +324,7 @@ function QuickAdd() {
           <input
             id="quick-add"
             className="min-h-[46px] w-full bg-transparent text-[16px] text-ink outline-none placeholder:text-muted"
-            placeholder={mode === 'task' ? 'Add a task for today…' : 'Tell Alfred anything, sir — “dentist next Tue at 3”'}
+            placeholder={mode === 'task' ? 'Add a task for today…' : `Tell Alfred anything, ${sir} — “dentist next Tue at 3”`}
             value={text}
             onChange={(e) => setText(e.target.value)}
             disabled={busy && mode === 'alfred'}
@@ -363,6 +368,7 @@ function QuickAdd() {
 }
 
 function Habits({ habits, today, doneIds, onToggle, completing }: { habits: Task[]; today: string; doneIds: Set<number>; onToggle: (t: Task) => void; completing: Set<number> }) {
+  const sir = useSir()
   // Everything visible at once: today's habits wrap into a grid (still-to-do first);
   // ones not due today collapse into a single quiet line rather than taking a card.
   const isDone = (h: Task) => doneIds.has(h.id) || completing.has(h.id)
@@ -377,7 +383,7 @@ function Habits({ habits, today, doneIds, onToggle, completing }: { habits: Task
         <SectionHeader label="Habits" title="Daily rhythm" />
         {dueToday.length > 0 && (
           <span className="mt-1 shrink-0 text-[12.5px] text-muted">
-            {doneCount === dueToday.length ? 'All seen to, sir' : `${doneCount} of ${dueToday.length} today`}
+            {doneCount === dueToday.length ? `All seen to, ${sir}` : `${doneCount} of ${dueToday.length} today`}
           </span>
         )}
       </div>
@@ -405,7 +411,7 @@ function Habits({ habits, today, doneIds, onToggle, completing }: { habits: Task
           })}
         </ul>
       ) : (
-        <p className="text-[13.5px] text-muted">No habits due today, sir.</p>
+        <p className="text-[13.5px] text-muted">No habits due today, {sir}.</p>
       )}
       {later.length > 0 && (
         <p className="mt-3 border-t border-line pt-3 text-[12.5px] leading-relaxed text-muted">
@@ -483,6 +489,64 @@ function MetricMini({ m }: { m: Metric }) {
         />
         <button className="btn btn-sm btn-primary" disabled={busy || val === ''}>Log</button>
       </form>
+    </div>
+  )
+}
+
+/** Things another member has passed along: the recipient decides whether to take them on. */
+function Suggestions() {
+  const { version, today, bump } = useData()
+  const toast = useToast()
+  const { data, setData } = useLoad(() => api.suggestions(), [version])
+  const [busy, setBusy] = useState<number | null>(null)
+  if (!data) return null
+  const incoming = data.incoming.filter((x) => x.status === 'pending')
+  // Recent ones I passed along, so I can see how they landed.
+  const since = addDays(today, -7)
+  const outgoing = data.outgoing.filter((x) => x.status === 'pending' || (x.answered_at ?? x.created_at).slice(0, 10) >= since).slice(0, 3)
+  if (!incoming.length && !outgoing.length) return null
+
+  const answer = async (x: Suggestion, accept: boolean) => {
+    setBusy(x.id)
+    try {
+      const r = await api.answerSuggestion(x.id, accept)
+      setData((d) => (d ? { ...d, incoming: d.incoming.filter((y) => y.id !== x.id) } : d))
+      toast(r.message, 'good')
+      bump()
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), 'bad')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <div className="mb-5 space-y-3">
+      {incoming.map((x) => {
+        const when = suggestionWhen(x.item, today)
+        return (
+          <Card key={x.id} className="animate-fade-up border-l-[3px] !border-l-brass p-4 md:p-5">
+            <p className="font-serif text-[16px] italic text-muted">{x.from_name} wonders whether you might see to…</p>
+            <h2 className="mt-1 text-[21px] leading-tight text-ink">{x.title}</h2>
+            {when && <p className="mt-0.5 text-[13.5px] text-ink-2"><Icon name="clock" size={14} className="-mt-0.5 mr-1 inline text-muted" />{when.charAt(0).toUpperCase() + when.slice(1)}</p>}
+            {x.notes && <p className="mt-2 whitespace-pre-line text-[14px] text-ink-2">{x.notes}</p>}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button className="btn btn-primary" disabled={busy === x.id} onClick={() => answer(x, true)}><Icon name="check" size={17} />I’ll see to it</button>
+              <button className="btn btn-ghost" disabled={busy === x.id} onClick={() => answer(x, false)}>Not this time</button>
+            </div>
+          </Card>
+        )
+      })}
+      {outgoing.length > 0 && (
+        <ul className="space-y-0.5 px-1 text-[13px] text-muted">
+          {outgoing.map((x) => (
+            <li key={x.id} className="truncate">
+              You suggested “{x.title}” to {x.to_name}
+              {x.status === 'accepted' ? `; ${x.to_name} will see to it.` : x.status === 'declined' ? `; ${x.to_name} declined this time.` : '; awaiting a reply.'}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }

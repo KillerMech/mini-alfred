@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result};
 use chrono_tz::Tz;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 fn home() -> PathBuf {
@@ -78,7 +78,7 @@ impl Default for EmailConfig {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct ScheduleConfig {
     pub morning: String,
@@ -96,7 +96,7 @@ impl Default for ScheduleConfig {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct PlannerConfig {
     /// Waking/planning window.

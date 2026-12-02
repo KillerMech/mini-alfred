@@ -9,10 +9,18 @@ use anyhow::Result;
 use chrono::{Duration, NaiveTime};
 use std::sync::Arc;
 
-pub async fn run(app: Arc<App>) {
+pub async fn run(hh: Arc<crate::app::Household>) {
     loop {
-        if let Err(e) = tick(&app).await {
-            tracing::error!("scheduler tick failed: {e:#}");
+        // Each member's day runs on their own settings and database.
+        match hh.apps() {
+            Ok(apps) => {
+                for app in apps {
+                    if let Err(e) = tick(&app).await {
+                        tracing::error!("scheduler tick failed for {}: {e:#}", app.user.username);
+                    }
+                }
+            }
+            Err(e) => tracing::error!("scheduler: couldn't load the household: {e:#}"),
         }
         // Sleep until just past the next minute boundary.
         let secs = 60 - (chrono::Utc::now().timestamp() % 60) + 1;

@@ -5,6 +5,12 @@ import { useNowMin } from '../lib/hooks'
 
 export interface TimelineDay { date: string; items: TBlock[] }
 
+/** Another member's calendar, shown read-only in a muted strip down the right of each day. */
+export interface TimelineOverlay { label: string; byDate: Record<string, TBlock[]> }
+
+/** Share of each day column given to the overlay strip. */
+const OVERLAY_FRAC = 0.38
+
 interface Drag {
   b: TBlock
   mode: 'move' | 'resize'
@@ -20,7 +26,7 @@ interface Drag {
  * Columns of days on a shared vertical time axis.
  * Mouse users can drag blocks to move them (across days too) or drag the bottom edge to resize; 5-minute snapping.
  */
-export function Timeline({ days, today, hourPx = 44, onBlock, onEmpty, onMove, header, selected, base }: {
+export function Timeline({ days, today, hourPx = 44, onBlock, onEmpty, onMove, header, selected, base, overlay }: {
   days: TimelineDay[]
   today: string
   hourPx?: number
@@ -31,10 +37,16 @@ export function Timeline({ days, today, hourPx = 44, onBlock, onEmpty, onMove, h
   selected?: string
   /** Planner window [startMin, endMin]; widened to fit blocks. */
   base?: [number, number]
+  overlay?: TimelineOverlay
 }) {
   const nowMin = useNowMin()
   const ppm = hourPx / 60
-  const [lo, hi] = useMemo(() => timeRange(days.flatMap((d) => d.items), base), [days, base?.[0], base?.[1]]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [lo, hi] = useMemo(
+    () => timeRange([...days.flatMap((d) => d.items), ...(overlay ? days.flatMap((d) => overlay.byDate[d.date] ?? []) : [])], base),
+    [days, base?.[0], base?.[1], overlay], // eslint-disable-line react-hooks/exhaustive-deps
+  )
+  // With an overlay, my own blocks keep the left part of each column.
+  const own = overlay ? 1 - OVERLAY_FRAC : 1
   const height = (hi - lo) * ppm
   const cols = useRef<(HTMLDivElement | null)[]>([])
   const [drag, setDrag] = useState<Drag | null>(null)
@@ -141,8 +153,9 @@ export function Timeline({ days, today, hourPx = 44, onBlock, onEmpty, onMove, h
                 return (
                   <div
                     key={'band' + b.id}
-                    className="pointer-events-none absolute inset-x-0 rounded-md"
+                    className="pointer-events-none absolute left-0 rounded-md"
                     style={{
+                      right: `${(1 - own) * 100}%`,
                       top: (toMin(b.start) - lo) * ppm,
                       height: (toMin(b.end) - toMin(b.start)) * ppm,
                       background: `color-mix(in oklab, ${c} 8%, transparent)`,
@@ -176,8 +189,8 @@ export function Timeline({ days, today, hourPx = 44, onBlock, onEmpty, onMove, h
                     style={{
                       top,
                       height: h - 2,
-                      left: `calc(${(lane / lanes) * 100}% + ${left}px)`,
-                      width: `calc(${100 / lanes}% - ${left + 3}px)`,
+                      left: `calc(${(lane / lanes) * own * 100}% + ${left}px)`,
+                      width: `calc(${(own * 100) / lanes}% - ${left + 3}px)`,
                     }}
                     onClick={() => { if (!suppressClick.current) onBlock(b) }}
                     onPointerDown={(e) => startDrag(e, b, 'move', idx)}
@@ -186,6 +199,7 @@ export function Timeline({ days, today, hourPx = 44, onBlock, onEmpty, onMove, h
                   />
                 )
               })}
+              {overlay && <OverlayStrip label={overlay.label} items={overlay.byDate[d.date] ?? []} lo={lo} ppm={ppm} showLabel={idx === 0 || days.length === 1} />}
               {isToday && nowMin >= lo && nowMin <= hi && (
                 <div className="pointer-events-none absolute inset-x-0 z-20 flex items-center" style={{ top: (nowMin - lo) * ppm - 1 }} aria-label="Now">
                   <span className="-ml-1 h-2.5 w-2.5 rounded-full bg-bad" />
@@ -272,6 +286,49 @@ function BlockChip({ b, height, style, onClick, onPointerDown, onResizeDown, dra
           <div className="mx-auto mt-[3px] h-[3px] w-6 rounded-full bg-ink/20 opacity-0 group-hover:opacity-100" />
         </div>
       )}
+    </div>
+  )
+}
+
+/** Someone else's day: muted, hatched, read-only. */
+function OverlayStrip({ label, items, lo, ppm, showLabel }: { label: string; items: TBlock[]; lo: number; ppm: number; showLabel: boolean }) {
+  const placed = layoutLanes(items)
+  return (
+    <div
+      className="absolute inset-y-0 right-0 cursor-default border-l border-dashed border-violet/40 bg-violet-soft/35"
+      style={{ width: `${OVERLAY_FRAC * 100}%` }}
+      onClick={(e) => e.stopPropagation()}
+      role="group"
+      aria-label={`${label}’s calendar (read-only)`}
+    >
+      {showLabel && (
+        <div className="truncate px-1 pt-0.5 text-[9.5px] font-semibold uppercase tracking-wider text-violet/80">{label}</div>
+      )}
+      {placed.map(({ b, lane, lanes }) => {
+        const h = Math.max((toMin(b.end) - toMin(b.start)) * ppm, 16)
+        const tiny = h < 30
+        const off = b.status === 'skipped'
+        return (
+          <div
+            key={b.id}
+            className="absolute overflow-hidden rounded-[6px] px-1 py-0.5"
+            style={{
+              top: (toMin(b.start) - lo) * ppm,
+              height: h - 2,
+              left: `calc(${(lane / lanes) * 100}% + 2px)`,
+              width: `calc(${100 / lanes}% - 4px)`,
+              background: 'repeating-linear-gradient(135deg, color-mix(in oklab, var(--violet) 9%, var(--card)) 0 5px, color-mix(in oklab, var(--violet) 4%, var(--card)) 5px 9px)',
+              borderLeft: '2px solid color-mix(in oklab, var(--violet) 45%, transparent)',
+              opacity: b.status === 'done' || off ? 0.55 : 0.9,
+            }}
+            title={`${label}: ${b.title} · ${spanLabel(b.start, b.end)}`}
+            aria-label={`${label}: ${b.title}, ${spanLabel(b.start, b.end)}`}
+          >
+            <div className={cx('leading-tight text-ink-2', tiny ? 'truncate text-[10px]' : 'line-clamp-2 text-[10.5px]', off && 'line-through')}>{b.title}</div>
+            {!tiny && <div className="truncate text-[9.5px] text-muted">{spanLabel(b.start, b.end)}</div>}
+          </div>
+        )
+      })}
     </div>
   )
 }

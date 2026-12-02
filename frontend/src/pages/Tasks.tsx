@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import type { Task, TaskKind } from '../types'
-import { useData } from '../state'
+import { useData, useSir } from '../state'
 import { useLoad } from '../lib/hooks'
 import { useComplete } from '../components/useComplete'
 import { TaskRow } from '../components/TaskRow'
@@ -20,6 +20,7 @@ const KINDS: TaskKind[] = ['habit', 'task', 'todo']
 const TAB_LABEL: Record<TaskKind, string> = { habit: 'Habits', task: 'Tasks', todo: 'To-dos' }
 
 export default function Tasks() {
+  const sir = useSir()
   const { today, areas, version } = useData()
   const [params, setParams] = useSearchParams()
   const view = (KINDS.includes(params.get('view') as TaskKind) ? params.get('view') : 'todo') as TaskKind
@@ -122,7 +123,7 @@ export default function Tasks() {
       {data && total === 0 && (
         <Card className="p-4">
           {q || area ? (
-            <Empty icon="🔍" title="Nothing matches, sir">Perhaps a different search, or another area.</Empty>
+            <Empty icon="🔍" title={`Nothing matches, ${sir}`}>Perhaps a different search, or another area.</Empty>
           ) : status !== 'open' ? (
             <Empty icon="📜" title={status === 'done' ? 'Nothing completed yet' : 'Nothing dropped'}>The ledger is empty for now.</Empty>
           ) : view === 'habit' ? (
@@ -130,7 +131,7 @@ export default function Tasks() {
           ) : view === 'task' ? (
             <Empty icon="🕰️" title="No appointments on the books">Things with a set date and time will appear here.</Empty>
           ) : (
-            <Empty icon="📋" title="The list is clear, sir">Anything that needs doing “eventually” belongs here. I’ll find time for it.</Empty>
+            <Empty icon="📋" title={`The list is clear, ${sir}`}>Anything that needs doing “eventually” belongs here. I’ll find time for it.</Empty>
           )}
         </Card>
       )}

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { cloth } from '../lib/schedule'
 import { api } from '../api'
 import type { Goal, GoalInput, GoalStatus, Metric } from '../types'
-import { useAct, useData } from '../state'
+import { useAct, useData, useSir } from '../state'
 import { useLoad } from '../lib/hooks'
 import { Card, ConfirmButton, Empty, ErrorNote, Field, Modal, PageHeader, ProgressBar, ProgressRing, Segmented, Skeleton } from '../components/ui'
 import { AreaSelect } from '../components/AreaSelect'
@@ -11,6 +11,7 @@ import { fmtMonthDay } from '../lib/dates'
 import { cx, fmtNum } from '../lib/format'
 
 export default function Goals() {
+  const sir = useSir()
   const { version } = useData()
   const [status, setStatus] = useState<GoalStatus>('active')
   const { data, error, loading, reload } = useLoad(() => api.goals(status), [status, version])
@@ -23,7 +24,7 @@ export default function Goals() {
       <PageHeader
         eyebrow="The bigger picture"
         title="Goals"
-        subtitle="Where you’re headed, sir, and why it matters."
+        subtitle={`Where you’re headed, ${sir}, and why it matters.`}
         action={<button className="btn btn-primary" onClick={() => setCreating(true)}><Icon name="plus" size={18} />New goal</button>}
       />
       <div className="mb-5">

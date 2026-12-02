@@ -1,6 +1,6 @@
 import type {
   Anchor, AnchorInput, Checkin, CheckinAction, Block, BlockInput, BlockStatus, DaySchedule, PlanRequest,
-  Area, ChatReply, CheckList, CompleteResult, Dashboard, Goal, GoalInput, GoalStatus, Me, Message, Metric,
+  Area, ChatReply, CheckList, Household, PersonSettings, Profile, ShareInput, Suggestions, CompleteResult, Dashboard, Goal, GoalInput, GoalStatus, Me, Message, Metric,
   MetricEntry, MetricInput, Note, NoteKind, Ok, ReportMeta, Status, Task, TaskInput,
 } from './types'
 
@@ -63,8 +63,19 @@ const qs = (o: Record<string, string | number | undefined>) => {
 export const api = {
   // auth
   me: () => get<Me>('/me'),
-  login: (password: string) => post<Ok>('/login', { password }),
+  login: (username: string, password: string) => post<Ok & { name: string }>('/login', { username, password }),
   logout: () => post<Ok>('/logout'),
+
+  // household: profile, per-person settings, sharing, suggestions
+  household: () => get<Household>('/household'),
+  updateProfile: (p: Partial<Profile>) => patch<Profile>('/me/profile', p),
+  saveSettings: (s: PersonSettings) => request<PersonSettings>('PUT', '/me/settings', s),
+  changePassword: (current: string, next: string) => post<Ok>('/me/password', { current, new: next }),
+  telegramCode: () => post<{ code: string; expires_in_minutes: number }>('/me/telegram'),
+  telegramUnlink: () => del('/me/telegram'),
+  setShare: (s: ShareInput) => post<Ok>('/shares', s),
+  suggestions: () => get<Suggestions>('/suggestions'),
+  answerSuggestion: (id: number, accept: boolean) => post<{ message: string }>(`/suggestions/${id}`, { accept }),
 
   dashboard: () => get<Dashboard>('/dashboard'),
   status: () => get<Status>('/status'),
@@ -78,13 +89,13 @@ export const api = {
   snoozeTask: (id: number, opts: { minutes?: number; until?: string }) => post<Task>(`/tasks/${id}/snooze`, opts),
   deleteTask: (id: number) => del(`/tasks/${id}`),
 
-  // lists
+  // lists — `owner` is required for a list another member shared with me (omit for my own)
   lists: () => get<CheckList[]>('/lists'),
-  addListItems: (list: string, items: string[], area?: string) =>
-    post<{ list: string; added: string[] }>('/lists', { list, items, area }),
-  updateItem: (id: number, patchBody: { checked?: boolean; text?: string }) => patch<Ok>(`/items/${id}`, patchBody),
-  deleteItem: (id: number) => del(`/items/${id}`),
-  clearChecked: (listId: number) => post<Ok>(`/lists/${listId}/clear`),
+  addListItems: (list: string, items: string[], area?: string, owner?: number) =>
+    post<{ list: string; added: string[] }>('/lists', { list, items, area, owner }),
+  updateItem: (id: number, patchBody: { checked?: boolean; text?: string }, owner?: number) => patch<Ok>(`/items/${id}` + qs({ owner }), patchBody),
+  deleteItem: (id: number, owner?: number) => del(`/items/${id}` + qs({ owner })),
+  clearChecked: (listId: number, owner?: number) => post<Ok>(`/lists/${listId}/clear` + qs({ owner })),
   deleteList: (listId: number) => del(`/lists/${listId}`),
 
   // metrics
@@ -119,7 +130,8 @@ export const api = {
   chat: (text: string) => post<ChatReply>('/chat', { text }),
 
   // schedules
-  schedule: (start: string, days = 7) => get<DaySchedule[]>('/schedule' + qs({ start, days })),
+  /** `of` = another member's id: their calendar, read-only, if they share it with me. */
+  schedule: (start: string, days = 7, of?: number) => get<DaySchedule[]>('/schedule' + qs({ start, days, of })),
   plan: (req: PlanRequest) => post<DaySchedule[]>('/schedule/plan', req),
   resetDay: (date: string) => del<DaySchedule>(`/schedule/${date}`),
   approveDay: (date: string) => post<DaySchedule>(`/schedule/${date}/approve`),

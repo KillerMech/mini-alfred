@@ -41,6 +41,11 @@ Everything runs locally: a single Rust binary, a SQLite file, and a local LLM (G
 - **Morning briefing and evening wrap-up emails**, written by Gemma from your real data.
 - **Importance weights** (0.0–1.0) on every item. Alfred sets them, weighing your active goals.
 
+**A household**
+- **Separate accounts:** each person in the house gets their own login, their own Alfred, and their own private database. That covers schedule, habits, to-dos, journal, metrics and chat. Alfred addresses each person their own way ("sir", "ma'am", a first name).
+- **Sharing:** you choose what to share with whom. A shared list (groceries) can be used by both people, on the web or by telling Alfred "add eggs to the groceries". A shared calendar is read-only: the other person sees it beside their own, and can ask Alfred what you're doing on Thursday.
+- **Suggestions, not assignments:** Alfred never puts work on someone else's list. Say "ask Jo whether she'd pick up the dry cleaning" and he passes it along politely. Jo decides with a tap; if she accepts, it joins her own list, and either way you're told.
+
 **Also included**
 - Checklists (groceries, packing).
 - Metrics with targets and charts (weight, sleep, revenue).
@@ -87,15 +92,35 @@ Edit `~/.config/alfred/config.toml`, then restart with `./scripts/install.sh`, o
 
 | Section | What to set |
 |---|---|
-| top level | `name` (your first name), `address` (how Alfred addresses you: "sir", "ma'am", your name), `timezone` |
+| top level | `name` (your first name), `address` (how Alfred addresses you: "sir", "ma'am", your name), `timezone`. Only read on first start (see below). |
 | `[llm]` | `base_url` and `model` of your local server |
-| `[telegram]` | `bot_token` from [@BotFather](https://t.me/BotFather) (`/newbot`). `chat_ids` = your Telegram user id. If you don't know it, press **Start** in your bot and send `/start`; Alfred replies with it. Only listed chats can talk to him. |
+| `[telegram]` | `bot_token` from [@BotFather](https://t.me/BotFather) (`/newbot`). Optionally `chat_ids` = your Telegram user id. Otherwise, link Telegram from **Settings** in the web app after first start. |
 | `[email]` | SMTP `host`/`port`/`username`/`password` and the `to` address. Leave blank to disable email. |
-| `[schedule]` | Times for the morning email, evening email and Telegram check-in |
-| `[planner]` | `day_start`/`day_end`, `week_day` (which evening drafts the whole week), `ping_blocks`, and `preferences`: your routine in plain words, e.g. "On workdays I'm on the bus 7–8am; deep work before noon; family dinner at 6" |
-| `[web]` | `host` and `port` (default 0.0.0.0:8765; use port 80 for a clean URL, or 127.0.0.1 behind HTTPS), `password`, and `public_url` (the address used in email links) |
+| `[schedule]` | Times for the morning email, evening email and Telegram check-in. Only read on first start. |
+| `[planner]` | `day_start`/`day_end`, `week_day` (which evening drafts the whole week), `ping_blocks`, and `preferences`: your routine in plain words, e.g. "On workdays I'm on the bus 7–8am; deep work before noon; family dinner at 6". Only read on first start. |
+| `[web]` | `host` and `port` (default 0.0.0.0:8765; use port 80 for a clean URL, or 127.0.0.1 behind HTTPS), `password` (the first member's initial password), and `public_url` (the address used in email links) |
+
+**First start:** the person in the config becomes the household's first member, with your name, address, password, Telegram chat, email and routine.
+- **Where settings live afterwards:** after first start, each person's routine, times, name, address and password live in their own **Settings** page in the web app, not in the config file. The config keeps what the household shares: the model, the bot, the mail server and the web address.
+- **Upgrading from an older single-person version:** the same thing happens automatically. Your data, logins and Telegram chat carry over.
 
 Then open `http://<your-mac>.local:8765` from any device on your network. For a friendlier name like `http://alfred.lan`, add a local DNS record on your router or Pi-hole pointing to the Mac, and set `port = 80`. To serve it over HTTPS instead, see [HTTPS](#https-optional).
+
+**Adding someone to the household:**
+
+```bash
+alfred user add jo --name Jo                    # addressed as "ma'am" unless you pass --address "sir" (or a name)
+```
+
+It prints Jo's username and first password. Jo logs in on the web app and can then:
+- change her password and how Alfred addresses her
+- set her own routine and briefing times (clear a time to turn that briefing or the check-in off)
+- add an email address for her briefings; until she does, they're kept on her **Reports** page
+- link Telegram: **Settings → Link Telegram** gives a code to send the bot as `/link 123456`
+
+What each of you shares is chosen in **Settings → Sharing**. Other commands:
+- `alfred user list` shows the household.
+- `alfred user password jo` sets a new random password.
 
 **Getting started:** tell Alfred about your week on Telegram, for example:
 
@@ -158,7 +183,10 @@ alfred ask "plan tomorrow"         # talk to Alfred from the terminal
 alfred report morning|evening      # build and email a report now (--print to preview the HTML)
 alfred weigh                       # have Alfred weigh and estimate items that lack it
 alfred telegram-test               # send a test Telegram message
+alfred user add|list|password      # manage household members
 ```
+
+`ask`, `report` and `weigh` act for the first member, or for someone else with `--user <username>`.
 
 ## Where things live
 
@@ -166,14 +194,15 @@ alfred telegram-test               # send a test Telegram message
 |---|---|
 | Binary | `~/.local/bin/alfred` |
 | Config (secrets) | `~/.config/alfred/config.toml` |
-| Data | `~/.local/share/alfred/alfred.db`. Back this file up (Time Machine is fine) |
+| Data | `~/.local/share/alfred/`: `alfred.db` (the first member), `<username>.db` for each other member, and `household.db` (accounts, sharing, suggestions). Back up the folder (Time Machine is fine). |
 | Logs | `~/Library/Logs/alfred.log` |
 
 None of these are in the repository, so the repo holds no personal data or secrets.
 
 ## Privacy & security
 
-- **Telegram:** only chat ids listed in `chat_ids` can talk to Alfred.
+- **Telegram:** Alfred only talks to chats linked to a household member. Linking takes a one-time code from that person's Settings page.
+- **Between members:** each person's data is in a separate database. Nothing crosses over unless its owner shares it: a list, or a read-only calendar. Passwords are stored as Argon2 hashes.
 - **Web app:** password-protected and meant for your LAN or VPN (e.g. WireGuard). Don't expose it to the internet. It serves plain HTTP unless you set up [HTTPS](#https-optional); with HTTPS the login cookie is marked `Secure`. For remote access, use a VPN.
 - **Model calls** go only to your local LLM server.
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useData } from '../state'
+import { useData, useSir } from '../state'
 import { useElapsed } from '../lib/hooks'
 import { ActionChips, RichText } from '../components/ActionChips'
 import { ErrorNote, Skeleton, Thinking } from '../components/ui'
@@ -20,6 +20,7 @@ const EXAMPLES = [
 const CHANNEL: Record<string, string> = { telegram: 'Telegram', web: 'Web', cli: 'CLI' }
 
 export default function Chat() {
+  const sir = useSir()
   const { chat, today } = useData()
   const [text, setText] = useState('')
   const endRef = useRef<HTMLDivElement>(null)
@@ -125,7 +126,7 @@ export default function Chat() {
             ref={taRef}
             rows={1}
             className="max-h-40 min-h-[44px] flex-1 resize-none bg-transparent px-3 py-2.5 text-[16px] text-ink outline-none placeholder:text-muted"
-            placeholder={chat.pending ? 'Alfred is seeing to it…' : 'How may I help, sir?'}
+            placeholder={chat.pending ? 'Alfred is seeing to it…' : `How may I help, ${sir}?`}
             value={text}
             onChange={(e) => {
               setText(e.target.value)

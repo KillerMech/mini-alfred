@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api'
-import type { CheckList, ListItem } from '../types'
+import type { CheckList, ListItem, Member } from '../types'
 import { useAct, useData, useToast } from '../state'
 import { useLoad } from '../lib/hooks'
 import { Card, CheckCircle, ConfirmButton, Empty, ErrorNote, Field, PageHeader, Skeleton } from '../components/ui'
@@ -9,20 +9,30 @@ import { Icon } from '../components/Icon'
 import { cx, plural } from '../lib/format'
 
 const splitItems = (s: string) => s.split(/[,\n]/).map((x) => x.trim()).filter(Boolean)
+/** Lists from different members can share ids, so key them by owner too. */
+const listKey = (l: CheckList) => `${l.owner_id ?? 0}:${l.id}`
+/** The `owner` to send for a list someone else shared with me (undefined for my own). */
+const ownerOf = (l: CheckList) => (l.mine === false ? l.owner_id : undefined)
+type PatchItem = (id: number, fn: (i: ListItem) => ListItem | null) => void
 
 export default function Lists() {
   const { version } = useData()
   const { data, setData, error, loading, reload } = useLoad(() => api.lists(), [version])
+  const { data: hh } = useLoad(() => api.household(), [version])
   const [creating, setCreating] = useState(false)
+  const members = hh?.members ?? []
 
-  // Optimistic local update of a single item.
-  const patchItem = (id: number, fn: (i: ListItem) => ListItem | null) =>
+  // Optimistic local update of a single item, within one list (item ids are only unique per owner).
+  const patchItem = (key: string): PatchItem => (id, fn) =>
     setData((ls) =>
       ls?.map((l) => {
+        if (listKey(l) !== key) return l
         const items = l.items.map((i) => (i.id === id ? fn(i) : i)).filter((i): i is ListItem => i !== null)
         return { ...l, items, open: items.filter((i) => !i.checked).length }
       }) ?? null,
     )
+  const setShared = (key: string, shared: number[]) =>
+    setData((ls) => ls?.map((l) => (listKey(l) === key ? { ...l, shared_with: shared } : l)) ?? null)
 
   return (
     <div className="animate-fade-up">
@@ -42,7 +52,9 @@ export default function Lists() {
         </Card>
       )}
       <div className="grid items-start gap-4 md:grid-cols-2">
-        {data?.map((l) => <ListCard key={l.id} list={l} patchItem={patchItem} />)}
+        {data?.map((l) => (
+          <ListCard key={listKey(l)} list={l} members={members} patchItem={patchItem(listKey(l))} setShared={(ids) => setShared(listKey(l), ids)} />
+        ))}
       </div>
     </div>
   )
@@ -79,12 +91,28 @@ function NewList({ onDone }: { onDone: () => void }) {
   )
 }
 
-function ListCard({ list, patchItem }: { list: CheckList; patchItem: (id: number, fn: (i: ListItem) => ListItem | null) => void }) {
+function ListCard({ list, members, patchItem, setShared }: { list: CheckList; members: Member[]; patchItem: PatchItem; setShared: (ids: number[]) => void }) {
   const act = useAct()
   const toast = useToast()
   const { bump } = useData()
   const [add, setAdd] = useState('')
   const [showChecked, setShowChecked] = useState(false)
+  const [sharing, setSharing] = useState(false)
+  const owner = ownerOf(list)
+  const shared = list.shared_with ?? []
+  const sharedNames = members.filter((m) => shared.includes(m.id)).map((m) => m.name)
+
+  const share = async (m: Member, on: boolean) => {
+    const before = shared
+    setShared(on ? [...shared, m.id] : shared.filter((x) => x !== m.id))
+    try {
+      await api.setShare({ grantee: m.id, kind: 'list', ref: list.id, on })
+      toast(on ? `${m.name} can now see and add to “${list.name}”.` : `“${list.name}” is no longer shared with ${m.name}.`, 'good')
+    } catch (e) {
+      setShared(before)
+      toast(e instanceof Error ? e.message : String(e), 'bad')
+    }
+  }
   const open = list.items.filter((i) => !i.checked)
   const checked = list.items.filter((i) => i.checked)
 
@@ -92,7 +120,7 @@ function ListCard({ list, patchItem }: { list: CheckList; patchItem: (id: number
     e.preventDefault()
     const its = splitItems(add)
     if (!its.length) return
-    const r = await act(() => api.addListItems(list.name, its))
+    const r = await act(() => api.addListItems(list.name, its, undefined, owner))
     if (r) {
       setAdd('')
       if (r.added.length < its.length) toast(`${plural(its.length - r.added.length, 'item')} already on the list`, 'info')
@@ -102,7 +130,7 @@ function ListCard({ list, patchItem }: { list: CheckList; patchItem: (id: number
   const toggle = async (i: ListItem) => {
     patchItem(i.id, (x) => ({ ...x, checked: !x.checked }))
     try {
-      await api.updateItem(i.id, { checked: !i.checked })
+      await api.updateItem(i.id, { checked: !i.checked }, owner)
       bump()
     } catch (e) {
       patchItem(i.id, (x) => ({ ...x, checked: i.checked }))
@@ -113,15 +141,48 @@ function ListCard({ list, patchItem }: { list: CheckList; patchItem: (id: number
   return (
     <article className="card p-5">
       <div className="mb-2 flex items-start justify-between gap-2">
-        <div>
-          {list.area && <div className="label">{list.area_icon} {list.area}</div>}
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            {list.area && list.mine !== false && <span className="label">{list.area_icon} {list.area}</span>}
+            {list.mine === false && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-brass/40 bg-sunk px-2 py-0.5 text-[11.5px] font-semibold text-ink-2">
+                {list.owner_name}’s · shared
+              </span>
+            )}
+          </div>
           <h2 className="text-[21px] text-ink">{list.name}</h2>
-          <p className="text-[12.5px] text-muted">{open.length ? `${plural(open.length, 'item')} to get` : 'All done ✨'}</p>
+          <p className="text-[12.5px] text-muted">
+            {open.length ? `${plural(open.length, 'item')} to get` : 'All done ✨'}
+            {list.mine !== false && sharedNames.length > 0 && <> · shared with {sharedNames.join(', ')}</>}
+          </p>
         </div>
-        <ConfirmButton className="icon-btn" label={`Delete list ${list.name}`} confirmText="Delete list?" onConfirm={() => act(() => api.deleteList(list.id), `Deleted “${list.name}”`)}>
-          <Icon name="trash" size={18} />
-        </ConfirmButton>
+        {list.mine !== false && (
+          <div className="flex shrink-0 items-center">
+            {members.length > 0 && (
+              <button className={cx('icon-btn', sharing && '!bg-sunk !text-ink')} aria-expanded={sharing} aria-label={`Share ${list.name}`} title="Share" onClick={() => setSharing(!sharing)}>
+                <Icon name="people" size={17} />
+              </button>
+            )}
+            <ConfirmButton className="icon-btn" label={`Delete list ${list.name}`} confirmText="Delete list?" onConfirm={() => act(() => api.deleteList(list.id), `Deleted “${list.name}”`)}>
+              <Icon name="trash" size={18} />
+            </ConfirmButton>
+          </div>
+        )}
       </div>
+
+      {sharing && list.mine !== false && (
+        <div className="animate-fade-up mb-3 flex flex-wrap items-center gap-1.5 rounded-xl bg-sunk px-3 py-2">
+          <span className="mr-1 text-[13px] text-muted">Share with</span>
+          {members.map((m) => {
+            const on = shared.includes(m.id)
+            return (
+              <button key={m.id} type="button" className="chip !min-h-[30px] text-[13px]" aria-pressed={on} onClick={() => share(m, !on)}>
+                {on && <Icon name="check" size={13} />}{m.name}
+              </button>
+            )
+          })}
+        </div>
+      )}
 
       <form onSubmit={addItems} className="mb-2 flex gap-2">
         <label className="sr-only" htmlFor={`add-${list.id}`}>Add items to {list.name}</label>
@@ -130,7 +191,7 @@ function ListCard({ list, patchItem }: { list: CheckList; patchItem: (id: number
       </form>
 
       <ul className="divide-y divide-line">
-        {open.map((i) => <Item key={i.id} item={i} onToggle={() => toggle(i)} patchItem={patchItem} />)}
+        {open.map((i) => <Item key={i.id} item={i} owner={owner} onToggle={() => toggle(i)} patchItem={patchItem} />)}
       </ul>
 
       {checked.length > 0 && (
@@ -140,11 +201,11 @@ function ListCard({ list, patchItem }: { list: CheckList; patchItem: (id: number
               <Icon name="chevron" size={14} className={cx('transition-transform', showChecked && 'rotate-90')} />
               {checked.length} checked
             </button>
-            <button className="btn btn-sm btn-ghost" onClick={() => act(() => api.clearChecked(list.id), 'Cleared checked items')}>Clear checked</button>
+            <button className="btn btn-sm btn-ghost" onClick={() => act(() => api.clearChecked(list.id, owner), 'Cleared checked items')}>Clear checked</button>
           </div>
           {showChecked && (
             <ul className="mt-1 divide-y divide-line">
-              {checked.map((i) => <Item key={i.id} item={i} onToggle={() => toggle(i)} patchItem={patchItem} />)}
+              {checked.map((i) => <Item key={i.id} item={i} owner={owner} onToggle={() => toggle(i)} patchItem={patchItem} />)}
             </ul>
           )}
         </div>
@@ -153,7 +214,7 @@ function ListCard({ list, patchItem }: { list: CheckList; patchItem: (id: number
   )
 }
 
-function Item({ item, onToggle, patchItem }: { item: ListItem; onToggle: () => void; patchItem: (id: number, fn: (i: ListItem) => ListItem | null) => void }) {
+function Item({ item, owner, onToggle, patchItem }: { item: ListItem; owner?: number; onToggle: () => void; patchItem: PatchItem }) {
   const toast = useToast()
   const { bump } = useData()
   const [editing, setEditing] = useState(false)
@@ -164,11 +225,11 @@ function Item({ item, onToggle, patchItem }: { item: ListItem; onToggle: () => v
     const t = text.trim()
     if (!t || t === item.text) { setText(item.text); return }
     patchItem(item.id, (x) => ({ ...x, text: t }))
-    try { await api.updateItem(item.id, { text: t }); bump() } catch (e) { toast(e instanceof Error ? e.message : String(e), 'bad') }
+    try { await api.updateItem(item.id, { text: t }, owner); bump() } catch (e) { toast(e instanceof Error ? e.message : String(e), 'bad') }
   }
   const remove = async () => {
     patchItem(item.id, () => null)
-    try { await api.deleteItem(item.id); bump() } catch (e) { toast(e instanceof Error ? e.message : String(e), 'bad'); bump() }
+    try { await api.deleteItem(item.id, owner); bump() } catch (e) { toast(e instanceof Error ? e.message : String(e), 'bad'); bump() }
   }
 
   return (

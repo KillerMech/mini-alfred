@@ -306,3 +306,28 @@ export function DayStatusChip({ status, small }: { status: string; small?: boole
   const s = DAY_STATUS_UI[status] ?? DAY_STATUS_UI.none
   return <span className={cx('inline-flex items-center whitespace-nowrap rounded-full font-sans font-semibold tracking-normal', small ? 'px-1.5 py-px text-[10px]' : 'px-2.5 py-0.5 text-[12px]', s.cls)}>{s.label}</span>
 }
+
+/** A small brass-and-leather switch with its label. */
+export function Toggle({ on, onChange, children, disabled, className = '' }: {
+  on: boolean
+  onChange: (on: boolean) => void
+  children: ReactNode
+  disabled?: boolean
+  className?: string
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      disabled={disabled}
+      onClick={() => onChange(!on)}
+      className={cx('inline-flex min-h-[36px] items-center gap-2.5 rounded-lg py-1 text-left text-[14px] text-ink disabled:opacity-55', className)}
+    >
+      <span className={cx('relative h-[20px] w-9 shrink-0 rounded-full transition-colors', on ? 'bg-good' : 'bg-line-2')} aria-hidden="true">
+        <span className={cx('absolute top-[2px] h-[16px] w-[16px] rounded-full bg-white shadow transition-all', on ? 'left-[18px]' : 'left-[2px]')} />
+      </span>
+      <span className="min-w-0">{children}</span>
+    </button>
+  )
+}

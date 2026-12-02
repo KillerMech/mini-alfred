@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api } from '../api'
 import type { ReportMeta } from '../types'
-import { useAct, useData } from '../state'
+import { useAct, useData, useSir } from '../state'
 import { useElapsed, useLoad } from '../lib/hooks'
 import { Card, Empty, ErrorNote, PageHeader, Skeleton, Spinner, Thinking } from '../components/ui'
 import { Icon } from '../components/Icon'
@@ -11,6 +11,7 @@ import { cx } from '../lib/format'
 type View = { kind: 'report'; r: ReportMeta } | { kind: 'preview'; which: 'morning' | 'evening' } | null
 
 export default function Reports() {
+  const sir = useSir()
   const { version, today } = useData()
   const act = useAct()
   const { data, error, loading, reload } = useLoad(() => api.reports(), [version])
@@ -35,7 +36,7 @@ export default function Reports() {
       <PageHeader
         eyebrow="Daily briefings"
         title="Reports"
-        subtitle="The morning briefing and evening wrap-up I send you, sir."
+        subtitle={`The morning briefing and evening wrap-up I send you, ${sir}.`}
       />
       <div className="mb-6 grid gap-3 sm:grid-cols-2">
         <Card className="p-4">

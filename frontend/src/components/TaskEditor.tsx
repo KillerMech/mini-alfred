@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { Goal, Task, TaskInput, TaskKind } from '../types'
-import { useAct, useData } from '../state'
+import { useAct, useData, useSir } from '../state'
 import { ConfirmButton, Field, Modal, Segmented } from './ui'
 import { RepeatPicker } from './RepeatPicker'
 import { AreaSelect } from './AreaSelect'
@@ -64,6 +64,7 @@ function nextDow(today: string, dow: number) {
 
 /** Create or edit a habit / task / to-do. `task === null` with `open` creates a new one. */
 export function TaskEditor({ open, task, onClose, defaults }: { open: boolean; task: Task | null; onClose: () => void; defaults?: Partial<TaskForm> }) {
+  const sir = useSir()
   const { today } = useData()
   const act = useAct()
   const [f, setF] = useState<TaskForm>(() => fromTask(task, defaults))
@@ -106,7 +107,7 @@ export function TaskEditor({ open, task, onClose, defaults }: { open: boolean; t
     if (isNew ? f.estimate : f.estimate !== orig.estimate) body.estimate_min = Math.max(0, parseInt(f.estimate, 10) || 0) // 0 clears
     const noun = KIND_INFO[k].noun
     const r = isNew
-      ? await act(() => api.createTask(body), (t) => `Very good, sir — “${t.title}” added.`)
+      ? await act(() => api.createTask(body), (t) => `Very good, ${sir} — “${t.title}” added.`)
       : Object.keys(body).length
         ? await act(() => api.updateTask(task.id, body), `The ${noun} is updated.`)
         : true

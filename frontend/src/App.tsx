@@ -16,21 +16,21 @@ import Journal from './pages/Journal'
 import Reports from './pages/Reports'
 import Settings from './pages/Settings'
 
-type Auth = { state: 'loading' } | { state: 'out'; name: string } | { state: 'in'; name: string } | { state: 'error'; msg: string }
+type Auth = { state: 'loading' } | { state: 'out' } | { state: 'in'; name: string; address: string } | { state: 'error'; msg: string }
 
 export default function App() {
   const [auth, setAuth] = useState<Auth>({ state: 'loading' })
   const check = useCallback(async () => {
     try {
       const me = await api.me()
-      setAuth(me.authed ? { state: 'in', name: me.name } : { state: 'out', name: me.name })
+      setAuth(me.authed ? { state: 'in', name: me.name ?? '', address: me.address || 'sir' } : { state: 'out' })
     } catch (e) {
       setAuth({ state: 'error', msg: e instanceof Error ? e.message : String(e) })
     }
   }, [])
   useEffect(() => {
     void check()
-    return onUnauthorized(() => setAuth((a) => ({ state: 'out', name: 'name' in a ? a.name : '' })))
+    return onUnauthorized(() => setAuth({ state: 'out' }))
   }, [check])
 
   if (auth.state === 'loading') {
@@ -46,11 +46,11 @@ export default function App() {
     )
   }
   if (auth.state === 'out') {
-    return <ToastProvider><Login name={auth.name} onDone={check} /></ToastProvider>
+    return <ToastProvider><Login onDone={check} /></ToastProvider>
   }
   return (
     <ToastProvider>
-      <DataProvider name={auth.name}>
+      <DataProvider name={auth.name} address={auth.address}>
         <Layout>
           <Routes>
             <Route path="/" element={<Today />} />
@@ -63,7 +63,7 @@ export default function App() {
             <Route path="/alfred" element={<Chat />} />
             <Route path="/journal" element={<Journal />} />
             <Route path="/reports" element={<Reports />} />
-            <Route path="/settings" element={<Settings onLogout={() => setAuth({ state: 'out', name: auth.name })} />} />
+            <Route path="/settings" element={<Settings onLogout={() => setAuth({ state: 'out' })} />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Layout>

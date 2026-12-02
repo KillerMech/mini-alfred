@@ -92,6 +92,13 @@ export interface CheckList {
   area_icon: string | null
   open: number
   items: ListItem[]
+  /** From GET /lists (absent on the dashboard's copy): whose list it is. */
+  owner_id?: number
+  owner_name?: string
+  /** false = another member shared it with me; mutating calls must pass `owner`. */
+  mine?: boolean
+  /** Member ids I've shared it with (only meaningful when mine). */
+  shared_with?: number[]
 }
 
 export interface MetricEntry {
@@ -232,7 +239,82 @@ export interface Status {
 
 export interface Me {
   authed: boolean
+  id?: number
+  name?: string
+  username?: string
+  /** How Alfred addresses this person: "sir", "ma'am", their first name… */
+  address?: string
+}
+
+// ------------------------------------------------------------------ household (src/household.rs)
+
+export interface PlannerSettings {
+  day_start: string // HH:MM
+  day_end: string
+  preferences: string
+  week_day: string // mon..sun
+  default_estimate: number
+  ping_blocks: boolean
+}
+
+export interface ScheduleSettings {
+  morning: string // HH:MM
+  evening: string
+  checkin: string
+  morning_telegram: boolean
+  evening_checkin: boolean
+}
+
+export interface PersonSettings {
+  planner: PlannerSettings
+  schedule: ScheduleSettings
+}
+
+export interface Member {
+  id: number
   name: string
+}
+
+export interface Profile {
+  name: string
+  address: string
+  email: string
+}
+
+export interface Household {
+  me: Profile & { id: number; username: string; telegram_linked: boolean; settings: PersonSettings }
+  /** Everyone else in the household. */
+  members: Member[]
+  my_lists: { id: number; name: string; shared_with: number[] }[]
+  /** Member ids who can see my calendar. */
+  calendar_shared_with: number[]
+  calendars_shared_with_me: Member[]
+}
+
+export interface ShareInput {
+  grantee: number
+  kind: 'calendar' | 'list'
+  ref?: number
+  on: boolean
+}
+
+export interface Suggestion {
+  id: number
+  from_id: number
+  from_name: string
+  to_id: number
+  to_name: string
+  title: string
+  notes: string
+  item: { kind?: TaskKind | string; due_date?: string | null; do_date?: string | null; due_time?: string | null }
+  status: 'pending' | 'accepted' | 'declined' | string
+  created_at: string
+  answered_at: string | null
+}
+
+export interface Suggestions {
+  incoming: Suggestion[]
+  outgoing: Suggestion[]
 }
 
 export interface AgentAction {
