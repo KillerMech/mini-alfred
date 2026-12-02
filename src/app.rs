@@ -22,7 +22,7 @@ impl App {
         let conn = crate::db::open(&cfg.db_path)?;
         let store = Arc::new(Store::new(conn, cfg.tz()));
         let llm = Arc::new(Llm::new(cfg.llm.clone()));
-        let agent = Agent { store: store.clone(), llm: llm.clone(), cfg: cfg.clone(), turn: Default::default(), inflight: Default::default(), planned: Default::default() };
+        let agent = Agent { store: store.clone(), llm: llm.clone(), cfg: cfg.clone(), turn: Default::default(), inflight: Default::default(), planned: Default::default(), added: Default::default() };
         let telegram = Telegram::new(cfg.telegram.clone());
         Ok(Arc::new(Self { cfg, store, llm, agent, telegram }))
     }

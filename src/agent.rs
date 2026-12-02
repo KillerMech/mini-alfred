@@ -27,7 +27,7 @@ static TOOLS: LazyLock<Value> = LazyLock::new(|| {
     let recur = json!({"type":"string","description":RECUR});
     let strs = json!({"type":"array","items":{"type":"string"}});
     Value::Array(vec![
-        f("add_task", "Create a habit, a task (set time) or a to-do. Use remind_at only when the user wants a ping at a specific time.",
+        f("add_task", "Create a NEW habit, task (set time) or to-do. Call it once per item, with every field (including remind_at) in that one call; to change an item you already added, use update_task with its id. Use remind_at only when the user wants a ping at a specific time.",
           json!({"kind":{"type":"string","enum":["habit","task","todo"],"description":"habit = something done daily or every so often at a flexible time (needs recur); task = happens at a set date and time (needs due_date and due_time; may recur); todo = backlog item to get done eventually (no time; due_date is only a deadline; do_date is a day planned for it)."},
                  "do_date":{"type":"string","description":"to-dos only: the day the user wants to do it (weekday name, tomorrow, YYYY-MM-DD)"},
                  "title":s,"area":area,"due_date":{"type":"string","description":"a weekday name for the coming 7 days (e.g. 'friday' — preferred when the user named a day), 'today', 'tomorrow', or YYYY-MM-DD"},
@@ -215,6 +215,9 @@ pub struct Agent {
     pub inflight: std::sync::Mutex<std::collections::HashSet<String>>,
     /// Whether the current message has already triggered a (slow) re-plan.
     pub planned: std::sync::atomic::AtomicBool,
+    /// Items created during the current message (lower-cased title → id), so a
+    /// repeated add_task in the same turn updates the item instead of duplicating it.
+    pub added: std::sync::Mutex<std::collections::HashMap<String, i64>>,
 }
 
 impl Agent {
@@ -345,7 +348,20 @@ impl Agent {
                 (json!({"block": b.id, "status": b.status, "task": msg}), msg.unwrap_or_else(|| format!("{} marked {status}", b.title)))
             }
             "add_task" => {
+                let key = s(a, "title").unwrap_or_default().trim().to_lowercase();
+                let existing = self.added.lock().unwrap().get(&key).copied();
+                if let Some(id) = existing {
+                    // The model re-adding what it just created (e.g. to attach a reminder): update instead.
+                    let mut inp = task_input(a);
+                    inp.title = None;
+                    let t = st.update_task(id, &inp)?;
+                    let mut sum = format!("Updated “{}”", t.title);
+                    if let Some(r) = &t.remind_at { sum += &format!(" · reminder {r}"); }
+                    return Ok((json!({"already_added_this_turn":id,"updated_task":id,"title":t.title,"due":t.due_date,"remind_at":t.remind_at,
+                                      "note":"This item already existed, so it was updated rather than duplicated. Use update_task to change items."}), sum));
+                }
                 let t = st.add_task(&task_input(a))?;
+                self.added.lock().unwrap().insert(key, t.id);
                 let mut sum = format!("Added “{}”", t.title);
                 if let Some(d) = t.due_date.as_deref().and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()) {
                     sum += &format!(" · due {}", d.format("%a %b %-d"));
@@ -460,6 +476,7 @@ impl Agent {
 
     async fn handle_inner(&self, text: &str, channel: &str) -> Result<Reply> {
         self.planned.store(false, std::sync::atomic::Ordering::Relaxed);
+        self.added.lock().unwrap().clear();
         let history = self.store.recent_messages(10, 12)?;
         self.store.log_message(channel, "user", text)?;
         let mut messages = vec![json!({"role":"system","content":self.system_prompt()?})];
@@ -494,6 +511,7 @@ impl Agent {
                     v @ Value::Object(_) => v.clone(),
                     _ => json!({}),
                 };
+                tracing::info!("tool {fname} {args}");
                 let result = match self.run_tool(&fname, &args).await {
                     Ok((v, summary)) => {
                         actions.push(Action { tool: fname.clone(), ok: true, summary });
@@ -517,5 +535,34 @@ impl Agent {
         }
         self.store.log_message(channel, "assistant", &reply)?;
         Ok(Reply { reply, actions })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn repeated_add_in_one_turn_updates_instead_of_duplicating() {
+        let conn = crate::db::open(std::path::Path::new(":memory:")).unwrap();
+        let cfg = Config::default();
+        let agent = Agent {
+            store: Arc::new(Store::new(conn, chrono_tz::America::Chicago)),
+            llm: Arc::new(Llm::new(cfg.llm.clone())),
+            cfg,
+            turn: Default::default(),
+            inflight: Default::default(),
+            planned: Default::default(),
+            added: Default::default(),
+        };
+        // First pass: both items without reminders; second pass: same items "with reminders".
+        agent.run_tool("add_task", &json!({"title":"Water the plants","kind":"task","due_date":"2026-12-03"})).await.unwrap();
+        agent.run_tool("add_task", &json!({"title":"Plumber visits","kind":"task","due_date":"2026-12-04"})).await.unwrap();
+        let (v, _) = agent.run_tool("add_task", &json!({"title":"water the plants ","kind":"task","due_date":"2026-12-03","remind_at":"2026-12-03 09:00"})).await.unwrap();
+        assert!(v["already_added_this_turn"].is_i64());
+        agent.run_tool("add_task", &json!({"title":"Plumber visits","kind":"task","due_date":"2026-12-04","remind_at":"2026-12-04 08:00"})).await.unwrap();
+        let open = agent.store.tasks("open", None).unwrap();
+        assert_eq!(open.len(), 2);
+        assert!(open.iter().all(|t| t.remind_at.is_some()));
     }
 }
