@@ -93,15 +93,54 @@ Edit `~/.config/alfred/config.toml`, then restart with `./scripts/install.sh`, o
 | `[email]` | SMTP `host`/`port`/`username`/`password` and the `to` address. Leave blank to disable email. |
 | `[schedule]` | Times for the morning email, evening email and Telegram check-in |
 | `[planner]` | `day_start`/`day_end`, `week_day` (which evening drafts the whole week), `ping_blocks`, and `preferences`: your routine in plain words, e.g. "On workdays I'm on the bus 7–8am; deep work before noon; family dinner at 6" |
-| `[web]` | `port` (default 8765; use 80 for a clean URL), `password`, and `public_url` (the address used in email links) |
+| `[web]` | `host` and `port` (default 0.0.0.0:8765; use port 80 for a clean URL, or 127.0.0.1 behind HTTPS), `password`, and `public_url` (the address used in email links) |
 
-Then open `http://<your-mac>.local:8765` from any device on your network. For a friendlier name like `http://alfred.lan`, add a local DNS record on your router or Pi-hole pointing to the Mac, and set `port = 80`.
+Then open `http://<your-mac>.local:8765` from any device on your network. For a friendlier name like `http://alfred.lan`, add a local DNS record on your router or Pi-hole pointing to the Mac, and set `port = 80`. To serve it over HTTPS instead, see [HTTPS](#https-optional).
 
 **Getting started:** tell Alfred about your week on Telegram, for example:
 
 > I work 8–4:30 weekdays. Gym Mon/Wed/Fri at 6am. I pick the kids up at 3:15 on weekdays. I do the dishes every night and study Spanish daily. Add some chores I'd like to get done eventually: clean the garage, fix the fence gate, organise the pantry.
 
 Then say "plan the rest of my week".
+
+## HTTPS (optional)
+
+A home-network name like `alfred.lan` can't get a public certificate, so Alfred uses [Caddy](https://caddyserver.com) with its own small certificate authority. Caddy takes ports 80 and 443 and forwards to Alfred on the Mac itself.
+
+1. Install Caddy:
+
+   ```bash
+   brew install caddy
+   ```
+
+2. In `~/.config/alfred/config.toml`, under `[web]`, set:
+
+   ```toml
+   host = "127.0.0.1"
+   port = 8765
+   public_url = "https://alfred.lan"
+   ```
+
+   Then run `./scripts/install.sh`.
+
+3. Run `./scripts/https.sh alfred.lan`, using your own hostname. This writes `~/.config/alfred/Caddyfile` and registers the launchd agent `com.alfred.caddy`. Plain `http://` addresses redirect to `https://`.
+
+4. Trust the certificate once on each device that will use Alfred. Until you do, browsers show a security warning.
+
+   | Device | How |
+   |---|---|
+   | The Mac running Alfred | `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain ~/Library/Application\ Support/Caddy/pki/authorities/local/root.crt` |
+   | iPhone / iPad | In Safari, open `http://alfred.lan/alfred-ca.crt` and tap **Allow**. Install it in **Settings → General → VPN & Device Management**. Then turn it on in **Settings → General → About → Certificate Trust Settings**. |
+   | Another Mac | Open `http://alfred.lan/alfred-ca.crt`, add it to Keychain Access, then set it to **Always Trust**. |
+   | Android | Download `http://alfred.lan/alfred-ca.crt`, then go to **Settings → Security → Encryption & credentials → Install a certificate → CA certificate**. |
+   | Windows | Download it, double-click it, choose **Install Certificate → Local Machine**, and put it in **Trusted Root Certification Authorities**. |
+
+**Caution:** a device that trusts this certificate will accept any certificate Caddy's authority signs, not just Alfred's. Its private key is in `~/Library/Application Support/Caddy` on the Mac, so keep that Mac secure. Only install the certificate on devices whose owners understand this, such as your household. If you'd rather avoid this step, a domain you own plus a real Let's Encrypt certificate works on every device with nothing to install.
+
+To go back to plain HTTP:
+- Run `launchctl bootout gui/$(id -u)/com.alfred.caddy`.
+- Restore `host`, `port` and `public_url` in `config.toml`.
+- Re-run `./scripts/install.sh`.
 
 ## Everyday use
 
@@ -135,7 +174,7 @@ None of these are in the repository, so the repo holds no personal data or secre
 ## Privacy & security
 
 - **Telegram:** only chat ids listed in `chat_ids` can talk to Alfred.
-- **Web app:** password-protected and meant for your LAN or VPN (e.g. WireGuard). It uses plain HTTP, so don't expose it to the internet. If you need remote access, use a VPN, or put it behind a reverse proxy with TLS.
+- **Web app:** password-protected and meant for your LAN or VPN (e.g. WireGuard). Don't expose it to the internet. It serves plain HTTP unless you set up [HTTPS](#https-optional); with HTTPS the login cookie is marked `Secure`. For remote access, use a VPN.
 - **Model calls** go only to your local LLM server.
 
 ## Development

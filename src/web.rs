@@ -82,7 +82,9 @@ async fn login(State(app): S, jar: CookieJar, Json(body): Json<Login>) -> Result
     all.push(token.clone());
     let keep = all.len().saturating_sub(20);
     app.store.kv_set("web_sessions", &all[keep..].to_vec())?;
-    let cookie = Cookie::parse(format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}", 180 * 86400))?;
+    // Behind an HTTPS proxy the cookie must never travel over plain HTTP.
+    let secure = if app.cfg.web.public_url.starts_with("https://") { "; Secure" } else { "" };
+    let cookie = Cookie::parse(format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}{secure}", 180 * 86400))?;
     Ok((jar.add(cookie), Json(json!({"ok": true}))))
 }
 
